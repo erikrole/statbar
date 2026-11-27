@@ -303,7 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         do {
-            guard let image = renderer.cgImage else {
+            guard let rendered = renderer.cgImage, let image = Self.sRGB8(rendered) else {
                 throw AppLaunchMode.LaunchError("Could not render the snapshot.")
             }
             let rep = NSBitmapImageRep(cgImage: image)
@@ -319,6 +319,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         exit(0)
     }
 
+    /// ImageRenderer may return a wide-gamut, 16-bit HDR image (the app icon is wide gamut),
+    /// which viewers show washed out. Snapshots are layout and colour evidence, so flatten
+    /// them to plain 8-bit sRGB.
+    private static func sRGB8(_ image: CGImage) -> CGImage? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: image.width, height: image.height,
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context.makeImage()
+    }
+
     @objc private func togglePopover(_ sender: Any?) {
         guard let button = statusItem?.button else { return }
         let panel = makePopover()
@@ -327,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         } else {
             makePopoverContent()
             panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            panel.contentViewController?.view.window?.becomeKey()
+            panel.contentViewController?.view.window?.makeKey()
         }
     }
 }
