@@ -72,6 +72,8 @@ final class StatMonitor {
     private var engine = InsightEngine()
     private var hasDetail = false
     private var lastNotified: [String: Date] = [:]
+    /// Alerts that became active while muted, delivered if still active when the mute ends.
+    private var heldWhileMuted: Set<String> = []
     var attentionLevel: Insight.Severity? { insights.map(\.severity).max() }
 
     // Power (formerly PowerBar)
@@ -98,6 +100,9 @@ final class StatMonitor {
     private(set) var sessionDownloadBytes: Double = 0
     private(set) var sessionUploadBytes: Double = 0
     private(set) var connectedSince: Date?
+    /// Interface counters when this route came up. Counters are cumulative, so totals
+    /// stay right across display sleep, when sampling pauses.
+    private var sessionBaseline: InterfaceCounters?
     private let networkReader = SystemNetworkReader()
     private var lastCounters: (interface: String, counters: InterfaceCounters, at: Date)?
 
@@ -227,8 +232,16 @@ final class StatMonitor {
     private func notify(_ fresh: [Insight]) {
         guard notificationsEnabled, !Self.isRunningTests else { return }
         let now = Date()
-        if let alertsMutedUntil, alertsMutedUntil > now { return }
-        for insight in fresh where insight.notifies {
+        if let alertsMutedUntil, alertsMutedUntil > now {
+            heldWhileMuted.formUnion(fresh.filter(\.notifies).map(\.id))
+            return
+        }
+        var due = fresh
+        if !heldWhileMuted.isEmpty {
+            due += insights.filter { heldWhileMuted.contains($0.id) && !fresh.contains($0) }
+            heldWhileMuted = []
+        }
+        for insight in due where insight.notifies {
             if let last = lastNotified[insight.id], now.timeIntervalSince(last) < 30 * 60 { continue }
             lastNotified[insight.id] = now
             let content = UNMutableNotificationContent()
@@ -308,6 +321,7 @@ final class StatMonitor {
             uploadRate = 0
             sessionDownloadBytes = 0
             sessionUploadBytes = 0
+            sessionBaseline = nil
             connectedSince = route.interfaceName == nil ? nil : now
         }
         network.interfaceName = route.interfaceName
@@ -332,8 +346,16 @@ final class StatMonitor {
                 uploadRate = counterRate(from: last.counters.sentBytes, to: counters.sentBytes, over: elapsed)
                 Self.append(downloadRate, to: &downloadHistory)
                 Self.append(uploadRate, to: &uploadHistory)
-                sessionDownloadBytes += downloadRate * elapsed
-                sessionUploadBytes += uploadRate * elapsed
+            }
+            if let base = sessionBaseline,
+               counters.receivedBytes >= base.receivedBytes, counters.sentBytes >= base.sentBytes {
+                sessionDownloadBytes = Double(counters.receivedBytes - base.receivedBytes)
+                sessionUploadBytes = Double(counters.sentBytes - base.sentBytes)
+            } else {
+                // First reading on this route, or the interface reset its counters.
+                sessionBaseline = counters
+                sessionDownloadBytes = 0
+                sessionUploadBytes = 0
             }
             lastCounters = (name, counters, now)
         } else {
@@ -540,8 +562,11 @@ final class StatMonitor {
     /// What the status item actually draws. Equal values must not touch the button:
     /// assigning an image or title marks the menu bar dirty in WindowServer.
     var menuBarPresentation: MenuBarPresentation {
-        MenuBarPresentation.make(cpu: cpu, memory: memory?.usedFraction, reading: menuBarReading,
-                                 attention: attentionLevel, topInsightID: insights.first?.id)
+        var presentation = MenuBarPresentation.make(cpu: cpu, memory: memory?.usedFraction, reading: menuBarReading,
+                                                    attention: attentionLevel, topInsightID: insights.first?.id)
+        // The tooltip reads CPU; when the title doesn't, key on CPU so it stays current.
+        if menuBarReading != .cpu { presentation.tooltipKey = Format.percentValue(cpu) }
+        return presentation
     }
 
     /// Tooltip and VoiceOver label: what needs attention first, then the readings.
@@ -557,6 +582,78 @@ final class StatMonitor {
     }
 
     var thermalLabel: String { Format.thermal(thermalState) }
+
+    /// Fixed worst-case state for `--snapshot-fixture`: every status that the live Mac
+    /// rarely shows at once (critical heat, actionable alerts, five volumes with long names,
+    /// no battery, no GPU reading, sleep blockers). Diagnostic only; never sampled over.
+    func loadSnapshotFixture(now: Date = Date()) {
+        cpu = 0.83
+        cpuHistory = (0..<Self.historyLength).map { 0.4 + 0.4 * sin(Double($0) / 6) }
+        coreGroups = [
+            CoreGroupLoad(name: "Super", coreCount: 6, load: 0.95, coreLoads: [1, 0.98, 0.97, 0.9, 0.93, 0.95]),
+            CoreGroupLoad(name: "Performance", coreCount: 12, load: 0.7, coreLoads: (0..<12).map { 0.4 + Double($0) / 24 }),
+        ]
+        gpu = nil
+        gpuHistory = []
+        memory = MemorySnapshot(total: 128 << 30, used: 118 << 30, compressed: 22 << 30, cached: 4 << 30,
+                                swapUsed: 9 << 30, swapTotal: 12 << 30, pressure: .warning)
+        memoryHistory = (0..<Self.historyLength).map { 0.75 + Double($0) / 400 }
+        thermalState = .critical
+        fanSpeeds = [4_812, 5_120]
+        hasReadFans = true
+        battery = nil
+        sleepBlockers = [
+            SleepBlocker(process: "Adobe Media Encoder", reason: "Rendering 14 items to the Media share; preventing idle sleep until the queue finishes", preventsDisplaySleep: false),
+            SleepBlocker(process: "Zoom", reason: "In a meeting", preventsDisplaySleep: true),
+        ]
+        network = NetworkState(transport: .ethernet, interfaceName: "en0", displayName: "Thunderbolt Ethernet Slot 1",
+                               localAddress: "10.0.0.42", routerAddress: "10.0.0.1", linkSpeedBitsPerSecond: 10_000_000_000)
+        internetReachable = true
+        vpnStatusKnown = true
+        downloadRate = 48_000_000
+        uploadRate = 1_200_000
+        downloadHistory = (0..<Self.historyLength).map { $0 % 7 == 0 ? 60_000_000 : 8_000_000 }
+        uploadHistory = (0..<Self.historyLength).map { _ in 1_000_000 }
+        sessionDownloadBytes = 182_000_000_000
+        sessionUploadBytes = 3_400_000_000
+        connectedSince = now.addingTimeInterval(-5 * 3600)
+        let gb: Int64 = 1_000_000_000
+        volumes = [
+            VolumeInfo(id: "/", name: "Macintosh HD", url: URL(filePath: "/"), total: 2_000 * gb, available: 38 * gb, isInternal: true),
+            VolumeInfo(id: "/Volumes/Media", name: "Media", url: URL(filePath: "/Volumes/Media"), total: 8_000 * gb, available: 2_400 * gb, isInternal: false),
+            VolumeInfo(id: "/Volumes/Football 2026 Season Archive Camera Cards", name: "Football 2026 Season Archive Camera Cards", url: URL(filePath: "/Volumes/X"), total: 4_000 * gb, available: 120 * gb, isInternal: false),
+            VolumeInfo(id: "/Volumes/Scratch", name: "Scratch", url: URL(filePath: "/Volumes/Scratch"), total: 1_000 * gb, available: 700 * gb, isInternal: false),
+            VolumeInfo(id: "/Volumes/Untitled", name: "Untitled", url: URL(filePath: "/Volumes/Untitled"), total: 64 * gb, available: 60 * gb, isInternal: false),
+        ]
+        readRate = 1_480_000_000
+        writeRate = 912_000_000
+        processes = [
+            ProcessUsage(name: "Adobe After Effects 2026 (Beta) Render Engine", cpu: 1_178, memory: 41 << 30, count: 14),
+            ProcessUsage(name: "Xcode", cpu: 240, memory: 9 << 30, count: 9),
+            ProcessUsage(name: "Google Chrome", cpu: 64, memory: 12 << 30, count: 31),
+            ProcessUsage(name: "WindowServer", cpu: 30, memory: 2 << 30, count: 1),
+            ProcessUsage(name: "Finder", cpu: 2, memory: 300 << 20, count: 1),
+            ProcessUsage(name: "Monitor", cpu: 0.4, memory: 60 << 20, count: 1),
+        ]
+        insights = [
+            Insight(id: "disk|/", severity: .critical, symbol: "externaldrive.badge.exclamationmark",
+                    title: "Macintosh HD is almost full", detail: "38 GB free of 2 TB.", since: now,
+                    notifies: true, action: .storageSettings),
+            Insight(id: "heat|hot", severity: .warning, symbol: "thermometer.high",
+                    title: "Your Mac is throttling to cool down",
+                    detail: "Adobe After Effects 2026 (Beta) Render Engine is the busiest app (12 cores).",
+                    since: now, notifies: true, action: .activityMonitor),
+            Insight(id: "runaway|Xcode", severity: .info, symbol: "flame", title: "Xcode is busy",
+                    detail: "2.4 cores for 12 min. Expected during a render or export.", since: now,
+                    notifies: false, action: .activityMonitor),
+        ]
+        recentEvents = [
+            Insight(id: "event|2", severity: .warning, symbol: "wifi.slash", title: "Went offline", detail: nil,
+                    since: now.addingTimeInterval(-600), notifies: false),
+            Insight(id: "event|1", severity: .info, symbol: "externaldrive.badge.plus", title: "Media mounted",
+                    detail: "2.4 TB free", since: now.addingTimeInterval(-1_800), notifies: false),
+        ]
+    }
 
     /// Every reading as plain text, for `--report` and Settings ▸ Copy Report.
     var reportText: String {
@@ -626,6 +723,9 @@ struct MenuBarPresentation: Equatable {
     /// The top insight's stable id, so the tooltip refreshes when the reason changes
     /// without redrawing for every changing number in its title.
     var topInsightID: String?
+    /// Changes when the tooltip's figures change but the title doesn't show them.
+    /// Only the tooltip is refreshed then; the title and image stay untouched.
+    var tooltipKey: Int?
 
     static func make(cpu: Double, memory: Double? = nil, reading: MenuBarReading = .cpu,
                      attention: Insight.Severity?, topInsightID: String? = nil) -> MenuBarPresentation {

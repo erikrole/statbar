@@ -47,6 +47,11 @@ enum Format {
         byteCount(max(value, 0), style: .file)
     }
 
+    /// A running byte total held as a Double (session network totals).
+    static func transferred(_ bytes: Double) -> String {
+        byteCount(clampedByteCount(bytes), style: .file)
+    }
+
     static func rate(_ bytesPerSecond: Double) -> String {
         byteCount(clampedByteCount(bytesPerSecond), style: .file) + "/s"
     }

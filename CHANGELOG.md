@@ -5,7 +5,7 @@
 Interface and alert pass from the November 27 UI audit.
 
 - Keep Top apps on screen without scrolling: it now follows CPU/GPU, Heat folds into a one-line row, and the sort picker and disk read/write move into their title rows.
-- Status words (Normal, Online, battery and disk warnings) use darker light-mode colours that meet 4.5:1 contrast; bar tracks and graph fills are stronger in light mode.
+- Status words (Normal, Online, battery and disk warnings) use darker light-mode colours: about 4.8–5.3:1 against the snapshot's window background, up from 1.8:1. Bar tracks and graph fills are stronger in light mode.
 - Warning is orange and critical red everywhere. In the menu bar, critical uses a filled triangle, and the tooltip names the reason first.
 - Hide the time remaining when plugged in and holding charge ("Plugged in, not charging · 12 h left").
 - The header says "N notes" for informational items and keeps "Needs attention" for warnings.
@@ -14,7 +14,8 @@ Interface and alert pass from the November 27 UI audit.
 - Recent events expire after two hours, and the Recent disclosure is remembered. Busy-app and sleep-blocker alerts keep their changing numbers out of the title.
 - Desktops show sleep blockers in their own section. Disks show four volumes, then "N more". Unavailable GPU and no-network states say so.
 - Insights, disk rows and Top apps rows are buttons with accessible labels; the popover becomes key with `makeKey()`. Insights fade in and out unless Reduce Motion is on.
-- `--snapshot` writes 8-bit sRGB PNGs again, so renders are valid colour evidence.
+- Heat colour follows the alert list (warm is a note, throttling a warning), and the thermal state never truncates; fan readings shorten instead.
+- `--snapshot` writes 8-bit sRGB PNGs again, so renders are valid colour evidence. `--snapshot-fixture` renders a fixed worst-case state with every disclosure open.
 
 New:
 
@@ -22,7 +23,7 @@ New:
 - Right-click a Top apps row to show, quit or force quit that app.
 - Right-click an external disk to eject it.
 - Memory history graph and network peak / since-connected totals inside their disclosures.
-- Settings: Mute Alerts for 1 Hour, Menu Bar Shows (CPU, Memory or icon only), and Copy Report.
+- Settings: Mute Alerts for 1 Hour (alerts still active when the mute ends are delivered then), Menu Bar Shows (CPU, Memory or icon only; the tooltip stays current), and Copy Report.
 
 ## 1.0.2
 

@@ -274,9 +274,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// `StatBar --snapshot <file.png>` renders the popover after a few samples and exits,
     /// for checking the layout without clicking the menu bar.
     private func snapshotAndExit(to path: String, light: Bool) async {
-        monitor.start()
-        monitor.setPopoverVisible(true)
-        try? await Task.sleep(for: .seconds(40))
+        if CommandLine.arguments.contains("--snapshot-fixture") {
+            // Worst-case states with every disclosure open, without sampling this Mac.
+            let defaults = UserDefaults.standard
+            var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+            for key in ["showCoreDetails", "showMemoryDetails", "showPowerDetails", "showNetworkDetails",
+                        "showRecentEvents", "showAllVolumes"] {
+                arguments[key] = true
+            }
+            defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+            monitor.loadSnapshotFixture()
+        } else {
+            monitor.start()
+            monitor.setPopoverVisible(true)
+            try? await Task.sleep(for: .seconds(40))
+        }
         let scheme: ColorScheme = light ? .light : .dark
         // ImageRenderer can't draw scroll views or AppKit controls, so render the cards alone.
         let view = StatBarView(monitor: monitor, launchAtLogin: launchAtLogin, isSnapshot: true).cards

@@ -178,21 +178,40 @@ struct StatBarView: View {
             Text(monitor.thermalLabel)
                 .fontWeight(.medium)
                 .foregroundStyle(thermalTone.text)
+                .fixedSize()
+                .layoutPriority(1)
             Spacer(minLength: 8)
-            if monitor.fanSpeeds.isEmpty {
-                Text(monitor.hasReadFans ? "No fan readings" : "Reading fans…")
-            } else {
-                // Fixed columns, so "Off" becoming "1858 rpm" doesn't push its neighbour.
-                ForEach(Array(monitor.fanSpeeds.enumerated()), id: \.offset) { index, rpm in
-                    Text(Format.fanReading(rpm, index: index, count: monitor.fanSpeeds.count))
-                        .frame(minWidth: 92, alignment: .trailing)
-                }
+            // The thermal state always wins the width; fans shorten, then step aside.
+            ViewThatFits(in: .horizontal) {
+                fanReadings(compact: false)
+                fanReadings(compact: true)
+                EmptyView()
             }
         }
         .font(.caption.monospacedDigit())
         .foregroundStyle(.secondary)
         .lineLimit(1)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func fanReadings(compact: Bool) -> some View {
+        if monitor.fanSpeeds.isEmpty {
+            Text(monitor.hasReadFans ? "No fan readings" : "Reading fans…")
+                .fixedSize()
+        } else if compact {
+            Text("Fans " + monitor.fanSpeeds.map { Format.rpm($0) }.joined(separator: " · "))
+                .fixedSize()
+        } else {
+            HStack(spacing: 8) {
+                // Fixed columns, so "Off" becoming "1858 rpm" doesn't push its neighbour.
+                ForEach(Array(monitor.fanSpeeds.enumerated()), id: \.offset) { index, rpm in
+                    Text(Format.fanReading(rpm, index: index, count: monitor.fanSpeeds.count))
+                        .frame(minWidth: 84, alignment: .trailing)
+                        .fixedSize()
+                }
+            }
+        }
     }
 
     private func computeMetric(_ title: String, value: String, history: [Double], tint: Color) -> some View {
@@ -393,7 +412,7 @@ struct StatBarView: View {
                             StatRow("Peak, 2 min", "↓ \(Format.rate(peakDown)) · ↑ \(Format.rate(peakUp))")
                             if let since = monitor.connectedSince {
                                 StatRow("Since \(since.formatted(date: .omitted, time: .shortened))",
-                                        "↓ \(Format.diskBytes(Int64(monitor.sessionDownloadBytes))) · ↑ \(Format.diskBytes(Int64(monitor.sessionUploadBytes)))")
+                                        "↓ \(Format.transferred(monitor.sessionDownloadBytes)) · ↑ \(Format.transferred(monitor.sessionUploadBytes))")
                             }
                         }
                     }
@@ -559,13 +578,9 @@ struct StatBarView: View {
         }
     }
 
+    /// Same verdict as the alert list: warm is a note, throttling a warning.
     private var thermalTone: Tone {
-        switch monitor.thermalState {
-        case .nominal: .neutral
-        case .fair, .serious: .warning
-        case .critical: .critical
-        @unknown default: .neutral
-        }
+        monitor.insights.first { $0.id.hasPrefix("heat|") }.map { Tone($0.severity) } ?? .neutral
     }
 }
 
