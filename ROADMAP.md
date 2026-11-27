@@ -1,6 +1,6 @@
 # Monitor roadmap
 
-- November 27 UI audit pass (unreleased, on `main`): layout keeps Top apps above the fold, light-mode status contrast, distinct warning/critical, actionable alerts, app and disk context menus, alert muting, menu bar reading choice and Copy Report. See [CHANGELOG](CHANGELOG.md#unreleased). Debug and Release suites pass (62 tests); live and `--snapshot-fixture` renders checked in light and dark. Not yet launched as the installed app: native menu, keyboard, VoiceOver, context menus and status-item width still need a hands-on check.
+- November 27 UI audit pass (**1.0.3 (9)**, staged): layout keeps Top apps above the fold, light-mode status contrast, distinct warning/critical, actionable alerts, app and disk context menus, alert muting, menu bar reading choice and Copy Report. See [CHANGELOG](CHANGELOG.md#103). Debug and Release suites pass (62 tests); live and `--snapshot-fixture` renders checked in light and dark. Not yet launched as the installed app: native menu, keyboard, VoiceOver, context menus and status-item width still need a hands-on check.
 
 - October 28 interface pass: **1.0.0 (6)** is installed locally with the shared family UI. A shared identity header with explicit quiet/attention status, consistent section spacing and Settings footer, and Reduced Motion-aware attention transitions. The existing metric palette, native disclosures and compact overview remain. [Verification](docs/verification-2026-10-28-family-ui.md). No public binary release was published.
 

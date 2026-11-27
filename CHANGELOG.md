@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.3
 
 Interface and alert pass from the November 27 UI audit.
 
