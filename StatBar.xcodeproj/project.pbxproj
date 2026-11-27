@@ -206,7 +206,7 @@
 			mainGroup = 435B2999948BE7C52494CF16;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				6240ABC8FE34F7131BFF91FA /* XCRemoteSwiftPackageReference "AppUpdater" */,
+				5BB3C3B253E6E35A9AC0BAA7 /* XCRemoteSwiftPackageReference "app-updater" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 24123809BCA1C81F8F44B66E /* Products */;
@@ -516,7 +516,7 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		6240ABC8FE34F7131BFF91FA /* XCRemoteSwiftPackageReference "AppUpdater" */ = {
+		5BB3C3B253E6E35A9AC0BAA7 /* XCRemoteSwiftPackageReference "app-updater" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/erikrole/app-updater.git";
 			requirement = {
@@ -529,7 +529,7 @@
 /* Begin XCSwiftPackageProductDependency section */
 		BC2E422F09039B50705634BE /* AppUpdater */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 6240ABC8FE34F7131BFF91FA /* XCRemoteSwiftPackageReference "AppUpdater" */;
+			package = 5BB3C3B253E6E35A9AC0BAA7 /* XCRemoteSwiftPackageReference "app-updater" */;
 			productName = AppUpdater;
 		};
 /* End XCSwiftPackageProductDependency section */
