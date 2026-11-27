@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+Interface and alert pass from the November 27 UI audit.
+
+- Keep Top apps on screen without scrolling: it now follows CPU/GPU, Heat folds into a one-line row, and the sort picker and disk read/write move into their title rows.
+- Status words (Normal, Online, battery and disk warnings) use darker light-mode colours that meet 4.5:1 contrast; bar tracks and graph fills are stronger in light mode.
+- Warning is orange and critical red everywhere. In the menu bar, critical uses a filled triangle, and the tooltip names the reason first.
+- Hide the time remaining when plugged in and holding charge ("Plugged in, not charging · 12 h left").
+- The header says "N notes" for informational items and keeps "Needs attention" for warnings.
+- Disk and battery colours follow the alert list's thresholds. Busy cores stay blue.
+- Top apps shows CPU in cores, the unit the alerts use. Network graphs share one scale with a 100 KB/s floor, so idle traffic no longer draws full-height spikes.
+- Recent events expire after two hours, and the Recent disclosure is remembered. Busy-app and sleep-blocker alerts keep their changing numbers out of the title.
+- Desktops show sleep blockers in their own section. Disks show four volumes, then "N more". Unavailable GPU and no-network states say so.
+- Insights, disk rows and Top apps rows are buttons with accessible labels; the popover becomes key with `makeKey()`. Insights fade in and out unless Reduce Motion is on.
+- `--snapshot` writes 8-bit sRGB PNGs again, so renders are valid colour evidence.
+
+New:
+
+- Click an alert to open the relevant place: Activity Monitor, Storage, Battery or Network settings.
+- Right-click a Top apps row to show, quit or force quit that app.
+- Right-click an external disk to eject it.
+- Memory history graph and network peak / since-connected totals inside their disclosures.
+- Settings: Mute Alerts for 1 Hour, Menu Bar Shows (CPU, Memory or icon only), and Copy Report.
+
 ## 1.0.2
 
 - Check for updates while the app is open, including after sleep or reconnecting (`AppUpdater` `e40e410da1362a5fd4b88f5b479b34af9c530d5b`).

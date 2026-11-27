@@ -24,12 +24,36 @@ final class MetricFormatTests: XCTestCase {
     func testMenuBarRedrawKeyIgnoresUnchangedReadings() {
         let quiet = MenuBarPresentation.make(cpu: 0.121, attention: nil)
         XCTAssertEqual(quiet, MenuBarPresentation.make(cpu: 0.124, attention: nil))
-        XCTAssertEqual(quiet.title, "12%")
+        XCTAssertEqual(quiet.title, "12%\u{2007}")
         XCTAssertEqual(quiet.attention, .none)
         XCTAssertNotEqual(quiet, MenuBarPresentation.make(cpu: 0.121, attention: .warning))
         let critical = MenuBarPresentation.make(cpu: 0.5, attention: .critical)
-        XCTAssertEqual(critical.attention.symbolName, "exclamationmark.triangle")
+        XCTAssertEqual(critical.attention.symbolName, "exclamationmark.triangle.fill")
+        XCTAssertEqual(MenuBarAttention.warning.symbolName, "exclamationmark.triangle")
         XCTAssertEqual(MenuBarAttention.none.symbolName, "gauge.with.dots.needle.33percent")
+        // A new reason refreshes the tooltip; the same reason does not redraw.
+        XCTAssertNotEqual(MenuBarPresentation.make(cpu: 0.5, attention: .warning, topInsightID: "a"),
+                          MenuBarPresentation.make(cpu: 0.5, attention: .warning, topInsightID: "b"))
+    }
+
+    func testMenuBarReadingsKeepAFixedWidth() {
+        XCTAssertEqual(Format.menuBarPercent(0.05), "5%\u{2007}\u{2007}")
+        XCTAssertEqual(Format.menuBarPercent(1), "100%")
+        XCTAssertEqual(Format.menuBarPercent(.nan), "–\u{2007}\u{2007}")
+        let memory = MenuBarPresentation.make(cpu: 0.1, memory: 0.456, reading: .memory, attention: nil)
+        XCTAssertEqual(memory.title, "46%\u{2007}")
+        XCTAssertEqual(memory.attention.symbolName(for: .memory), "memorychip")
+        XCTAssertEqual(MenuBarPresentation.make(cpu: 0.1, reading: .iconOnly, attention: nil).title, "")
+    }
+
+    func testProcessCoresAndMemorySummaries() {
+        XCTAssertEqual(Format.processCores(29), "0.3")
+        XCTAssertEqual(Format.processCores(1178), "12")
+        XCTAssertEqual(Format.processCores(2), "<0.1")
+        XCTAssertEqual(Format.processCores(0), "0.0")
+        XCTAssertEqual(Format.processCores(.nan), "–")
+        XCTAssertEqual(Format.gigabytes(128 * 1_073_741_824), "128 GB")
+        XCTAssertFalse(Format.gigabytes(UInt64(58.63 * 1_073_741_824)).contains("58.63"))
     }
 
     func testGPUFractionClampsAndDropsGarbage() {
@@ -73,6 +97,20 @@ final class MetricFormatTests: XCTestCase {
             "AvgTimeToFull": 90, "AdapterDetails": ["Watts": 0],
         ]))
         XCTAssertEqual(hourAndHalf.remainingLabel, "1 h 30 min to full")
+
+        // On AC and holding charge, macOS still reports a time to empty; don't show it.
+        let holding = try XCTUnwrap(PowerReader.snapshot(from: [
+            "CurrentCapacity": 90, "MaxCapacity": 100, "IsCharging": false, "ExternalConnected": true,
+            "AvgTimeToEmpty": 749, "Voltage": 12_000, "InstantAmperage": 0,
+        ]))
+        XCTAssertEqual(holding.stateLabel, "Plugged in, not charging")
+        XCTAssertNil(holding.remainingLabel)
+        // Plugged in but still draining (the charger can't keep up): the time matters.
+        let draining = try XCTUnwrap(PowerReader.snapshot(from: [
+            "CurrentCapacity": 60, "MaxCapacity": 100, "IsCharging": false, "ExternalConnected": true,
+            "AvgTimeToEmpty": 90, "Voltage": 12_000, "InstantAmperage": NSNumber(value: Int64(-500)),
+        ]))
+        XCTAssertEqual(draining.remainingLabel, "1 h 30 min left")
         XCTAssertNil(hourAndHalf.adapterWatts)
 
         let full = try XCTUnwrap(PowerReader.snapshot(from: [

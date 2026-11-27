@@ -27,6 +27,9 @@ struct BatterySnapshot: Equatable, Sendable {
 
     var remainingLabel: String? {
         guard let minutesRemaining, minutesRemaining > 0, !isFull else { return nil }
+        // On AC and holding charge, macOS still reports a time to empty. Only show it
+        // when the battery is really draining (the charger can't keep up).
+        if isPluggedIn && !isCharging && (flowWatts ?? 0) > -1 { return nil }
         let hours = minutesRemaining / 60
         let minutes = minutesRemaining % 60
         let time: String

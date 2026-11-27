@@ -57,6 +57,18 @@ final class StatMonitor {
             if notificationsEnabled { Self.requestNotificationPermission() }
         }
     }
+    /// "Mute alerts for 1 hour": notifications pause, the popover still shows everything.
+    var alertsMutedUntil: Date? = UserDefaults.standard.object(forKey: "alertsMutedUntil") as? Date {
+        didSet { UserDefaults.standard.set(alertsMutedUntil, forKey: "alertsMutedUntil") }
+    }
+    var alertsAreMuted: Bool { alertsMutedUntil.map { $0 > Date() } ?? false }
+    /// What the status item shows beside its symbol.
+    var menuBarReading: MenuBarReading = MenuBarReading(rawValue: UserDefaults.standard.string(forKey: "menuBarReading") ?? "") ?? .cpu {
+        didSet {
+            UserDefaults.standard.set(menuBarReading.rawValue, forKey: "menuBarReading")
+            onSample?()
+        }
+    }
     private var engine = InsightEngine()
     private var hasDetail = false
     private var lastNotified: [String: Date] = [:]
@@ -82,6 +94,10 @@ final class StatMonitor {
     private(set) var uploadRate: Double = 0
     private(set) var downloadHistory: [Double] = []
     private(set) var uploadHistory: [Double] = []
+    /// Bytes moved on the current route, and when it came up.
+    private(set) var sessionDownloadBytes: Double = 0
+    private(set) var sessionUploadBytes: Double = 0
+    private(set) var connectedSince: Date?
     private let networkReader = SystemNetworkReader()
     private var lastCounters: (interface: String, counters: InterfaceCounters, at: Date)?
 
@@ -211,6 +227,7 @@ final class StatMonitor {
     private func notify(_ fresh: [Insight]) {
         guard notificationsEnabled, !Self.isRunningTests else { return }
         let now = Date()
+        if let alertsMutedUntil, alertsMutedUntil > now { return }
         for insight in fresh where insight.notifies {
             if let last = lastNotified[insight.id], now.timeIntervalSince(last) < 30 * 60 { continue }
             lastNotified[insight.id] = now
@@ -289,6 +306,9 @@ final class StatMonitor {
             lastCounters = nil
             downloadRate = 0
             uploadRate = 0
+            sessionDownloadBytes = 0
+            sessionUploadBytes = 0
+            connectedSince = route.interfaceName == nil ? nil : now
         }
         network.interfaceName = route.interfaceName
         network.routerAddress = route.routerAddress
@@ -312,6 +332,8 @@ final class StatMonitor {
                 uploadRate = counterRate(from: last.counters.sentBytes, to: counters.sentBytes, over: elapsed)
                 Self.append(downloadRate, to: &downloadHistory)
                 Self.append(uploadRate, to: &uploadHistory)
+                sessionDownloadBytes += downloadRate * elapsed
+                sessionUploadBytes += uploadRate * elapsed
             }
             lastCounters = (name, counters, now)
         } else {
@@ -518,11 +540,15 @@ final class StatMonitor {
     /// What the status item actually draws. Equal values must not touch the button:
     /// assigning an image or title marks the menu bar dirty in WindowServer.
     var menuBarPresentation: MenuBarPresentation {
-        MenuBarPresentation.make(cpu: cpu, attention: attentionLevel)
+        MenuBarPresentation.make(cpu: cpu, memory: memory?.usedFraction, reading: menuBarReading,
+                                 attention: attentionLevel, topInsightID: insights.first?.id)
     }
 
+    /// Tooltip and VoiceOver label: what needs attention first, then the readings.
     var accessibilitySummary: String {
-        var parts = ["CPU \(Format.percentValue(cpu).map(String.init) ?? "unavailable") percent"]
+        var parts: [String] = []
+        if let top = insights.first { parts.append(top.title) }
+        parts.append("CPU \(Format.percentValue(cpu).map(String.init) ?? "unavailable") percent")
         if let gpu, let value = Format.percentValue(gpu) {
             parts.append("GPU \(value) percent")
         }
@@ -531,15 +557,64 @@ final class StatMonitor {
     }
 
     var thermalLabel: String { Format.thermal(thermalState) }
+
+    /// Every reading as plain text, for `--report` and Settings ▸ Copy Report.
+    var reportText: String {
+        var lines: [String] = []
+        for insight in insights {
+            lines.append("NOW   [\(insight.severity)] \(insight.title)\(insight.detail.map { " — \($0)" } ?? "")")
+        }
+        lines.append("CPU   \(Format.percent(cpu))")
+        for group in coreGroups {
+            lines.append("  \(group.name) (\(group.coreCount) cores)  \(Format.percent(group.load))")
+        }
+        lines.append("GPU   " + (gpu.map(Format.percent) ?? "unavailable"))
+        if let memory {
+            lines.append("MEM   \(Format.bytes(memory.used)) of \(Format.bytes(memory.total)), pressure \(memory.pressure.label), compressed \(Format.bytes(memory.compressed)), swap \(Format.bytes(memory.swapUsed)) of \(Format.bytes(memory.swapTotal))")
+        }
+        if let battery {
+            lines.append("POWER \(battery.percent)%, \(battery.stateLabel)\(battery.remainingLabel.map { ", \($0)" } ?? ""), flow \(battery.flowWatts.map(Format.signedWatts) ?? "n/a"), charger \(battery.adapterWatts.map { "\($0) W" } ?? "none"), health \(battery.health.map(Format.percent) ?? "n/a"), \(battery.cycleCount ?? 0) cycles")
+        }
+        for blocker in sleepBlockers {
+            lines.append("AWAKE \(blocker.process): \(blocker.reason)")
+        }
+        lines.append("NET   \(internetReachable == true ? "online" : "offline/checking") via \(network.displayName ?? network.transport.rawValue) (\(network.interfaceName ?? "-")) \(network.localAddress ?? ""), router \(network.routerAddress ?? "-"), VPN \(network.vpnTunnel ?? "off"), down \(Format.rate(downloadRate)), up \(Format.rate(uploadRate))")
+        for volume in volumes {
+            lines.append("DISK  \(volume.name): \(Format.diskBytes(volume.available)) free of \(Format.diskBytes(volume.total))")
+        }
+        lines.append("IO    read \(Format.rate(readRate)), write \(Format.rate(writeRate))")
+        lines.append("HEAT  \(thermalLabel); fans " + (fanSpeeds.isEmpty ? "none reported" : fanSpeeds.map { Format.rpm($0) }.joined(separator: ", ")))
+        for process in processes.sorted(by: { $0.cpu > $1.cpu }).prefix(5) {
+            lines.append("TOP   \(process.name)  \(Format.processPercent(process.cpu)) CPU, \(Format.bytes(process.memory))")
+        }
+        return lines.joined(separator: "\n")
+    }
 }
 
 enum MenuBarAttention: Hashable {
     case none, warning, critical
 
-    var symbolName: String {
+    /// Warning and critical differ in shape as well as colour.
+    var symbolName: String { symbolName(for: .cpu) }
+
+    func symbolName(for reading: MenuBarReading) -> String {
         switch self {
-        case .none: "gauge.with.dots.needle.33percent"
-        case .warning, .critical: "exclamationmark.triangle"
+        case .none: reading == .memory ? "memorychip" : "gauge.with.dots.needle.33percent"
+        case .warning: "exclamationmark.triangle"
+        case .critical: "exclamationmark.triangle.fill"
+        }
+    }
+}
+
+enum MenuBarReading: String, CaseIterable, Identifiable, Sendable {
+    case cpu, memory, iconOnly
+    var id: Self { self }
+
+    var label: String {
+        switch self {
+        case .cpu: "CPU"
+        case .memory: "Memory"
+        case .iconOnly: "Icon only"
         }
     }
 }
@@ -547,13 +622,23 @@ enum MenuBarAttention: Hashable {
 struct MenuBarPresentation: Equatable {
     var title: String
     var attention: MenuBarAttention
+    var reading: MenuBarReading = .cpu
+    /// The top insight's stable id, so the tooltip refreshes when the reason changes
+    /// without redrawing for every changing number in its title.
+    var topInsightID: String?
 
-    static func make(cpu: Double, attention: Insight.Severity?) -> MenuBarPresentation {
+    static func make(cpu: Double, memory: Double? = nil, reading: MenuBarReading = .cpu,
+                     attention: Insight.Severity?, topInsightID: String? = nil) -> MenuBarPresentation {
         let level: MenuBarAttention = switch attention {
         case .critical: .critical
         case .warning: .warning
         default: .none
         }
-        return MenuBarPresentation(title: Format.percent(cpu), attention: level)
+        let title = switch reading {
+        case .cpu: Format.menuBarPercent(cpu)
+        case .memory: memory.map(Format.menuBarPercent) ?? Format.menuBarPercent(.nan)
+        case .iconOnly: ""
+        }
+        return MenuBarPresentation(title: title, attention: level, reading: reading, topInsightID: topInsightID)
     }
 }
