@@ -162,9 +162,9 @@ struct SystemNetworkReader {
         return (true, globalProtectTunnel())
     }
 
-    static var isGlobalProtectInstalled: Bool {
+    /// Checked once: the popover asks on every redraw.
+    static let isGlobalProtectInstalled: Bool =
         FileManager.default.fileExists(atPath: "/Applications/GlobalProtect.app")
-    }
 
     private func globalProtectTunnel() -> String? {
 

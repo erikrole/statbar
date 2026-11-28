@@ -16,7 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var sleepTask: Task<Void, Never>?
     private var wakeTask: Task<Void, Never>?
     private var appliedPresentation: MenuBarPresentation?
-    private var statusImages: [MenuBarAttention: NSImage] = [:]
+    private var statusImages: [String: NSImage] = [:]
+    private var measuredReading: MenuBarReading?
     /// `NSApplication.delegate` is weak, so the process has to own this.
     private static var retained: AppDelegate?
 
@@ -114,17 +115,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         button.imagePosition = .imageLeading
         button.imageHugsTitle = true
         button.font = font
-        // Measure the widest contents once. macOS supplies the status item's outer
-        // padding; adding our own made the menu bar pill unnecessarily wide.
-        // Keep this width fixed so changing percentages never moves nearby items.
-        button.title = "100%"
+        statusItem = item
+        AppUpdate.updater.hostView = item.button
+        updateStatusItemIfNeeded()
+    }
+
+    /// Measures the widest contents for one reading. macOS supplies the status item's outer
+    /// padding; adding our own made the menu bar pill unnecessarily wide. The width stays
+    /// fixed while the reading is unchanged, so changing percentages never move nearby items.
+    private func applyStatusItemLength(for reading: MenuBarReading) {
+        guard let item = statusItem, let button = item.button, measuredReading != reading else { return }
+        measuredReading = reading
+        button.title = reading == .iconOnly ? "" : "100%"
         let contentWidth = [MenuBarAttention.none, .warning, .critical].map { attention in
-            button.image = statusImage(for: attention)
+            button.image = statusImage(for: attention, reading: reading)
             return button.fittingSize.width
         }.max() ?? 0
         item.length = ceil(contentWidth)
-        statusItem = item
-        updateStatusItemIfNeeded()
+        // Force the next update to set the real title and image.
+        appliedPresentation = nil
     }
 
     /// Clicks in other apps, and only while the popover is up. A monitor left installed
@@ -158,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         created.behavior = .transient
         created.animates = false
         created.delegate = self
-        created.contentSize = NSSize(width: 360, height: 600)
+        created.contentSize = StatBarView.size
         popover = created
         return created
     }
@@ -197,7 +206,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        AppUpdate.isPreparing ? .terminateCancel : .terminateNow
+        guard !AppUpdate.isPreparing else { return .terminateCancel }
+        AppUpdate.updater.applyOnQuitIfReady()
+        return .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -213,14 +224,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func updateStatusItemIfNeeded() {
         guard let button = statusItem?.button else { return }
         let presentation = monitor.menuBarPresentation
+        applyStatusItemLength(for: presentation.reading)
         guard presentation != appliedPresentation else { return }
-        let attentionChanged = appliedPresentation?.attention != presentation.attention
+        let imageChanged = appliedPresentation?.attention != presentation.attention
+            || appliedPresentation?.reading != presentation.reading
         appliedPresentation = presentation
         if button.title != presentation.title {
             button.title = presentation.title
         }
-        if attentionChanged {
-            button.image = statusImage(for: presentation.attention)
+        if imageChanged {
+            button.image = statusImage(for: presentation.attention, reading: presentation.reading)
         }
         let summary = monitor.accessibilitySummary
         if button.toolTip != summary {
@@ -229,21 +242,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    private func statusImage(for attention: MenuBarAttention) -> NSImage? {
-        if let cached = statusImages[attention] { return cached }
+    private func statusImage(for attention: MenuBarAttention, reading: MenuBarReading) -> NSImage? {
+        let name = attention.symbolName(for: reading)
+        if let cached = statusImages[name] { return cached }
         var configuration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
         let tint: NSColor? = switch attention {
         case .critical: .systemRed
-        case .warning: .systemYellow
+        case .warning: .systemOrange
         case .none: nil
         }
         if let tint {
             configuration = configuration.applying(NSImage.SymbolConfiguration(hierarchicalColor: tint))
         }
-        let image = NSImage(systemSymbolName: attention.symbolName, accessibilityDescription: nil)?
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration)
         image?.isTemplate = tint == nil
-        if let image { statusImages[attention] = image }
+        if let image { statusImages[name] = image }
         return image
     }
 
@@ -253,44 +267,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         monitor.setPopoverVisible(true)
         // `--report 75` watches longer, so sustained conditions have time to show.
         try? await Task.sleep(for: .seconds(seconds))
-        var lines: [String] = []
-        for insight in monitor.insights {
-            lines.append("NOW   [\(insight.severity)] \(insight.title)\(insight.detail.map { " — \($0)" } ?? "")")
-        }
-        lines.append("CPU   \(Format.percent(monitor.cpu))")
-        for group in monitor.coreGroups {
-            lines.append("  \(group.name) (\(group.coreCount) cores)  \(Format.percent(group.load))")
-        }
-        lines.append("GPU   " + (monitor.gpu.map(Format.percent) ?? "unavailable"))
-        if let memory = monitor.memory {
-            lines.append("MEM   \(Format.bytes(memory.used)) of \(Format.bytes(memory.total)), pressure \(memory.pressure.label), compressed \(Format.bytes(memory.compressed)), swap \(Format.bytes(memory.swapUsed)) of \(Format.bytes(memory.swapTotal))")
-        }
-        if let battery = monitor.battery {
-            lines.append("POWER \(battery.percent)%, \(battery.stateLabel)\(battery.remainingLabel.map { ", \($0)" } ?? ""), flow \(battery.flowWatts.map(Format.signedWatts) ?? "n/a"), charger \(battery.adapterWatts.map { "\($0) W" } ?? "none"), health \(battery.health.map(Format.percent) ?? "n/a"), \(battery.cycleCount ?? 0) cycles")
-        }
-        for blocker in monitor.sleepBlockers {
-            lines.append("AWAKE \(blocker.process): \(blocker.reason)")
-        }
-        let network = monitor.network
-        lines.append("NET   \(monitor.internetReachable == true ? "online" : "offline/checking") via \(network.displayName ?? network.transport.rawValue) (\(network.interfaceName ?? "-")) \(network.localAddress ?? ""), router \(network.routerAddress ?? "-"), VPN \(network.vpnTunnel ?? "off"), down \(Format.rate(monitor.downloadRate)), up \(Format.rate(monitor.uploadRate))")
-        for volume in monitor.volumes {
-            lines.append("DISK  \(volume.name): \(Format.diskBytes(volume.available)) free of \(Format.diskBytes(volume.total))")
-        }
-        lines.append("IO    read \(Format.rate(monitor.readRate)), write \(Format.rate(monitor.writeRate))")
-        lines.append("HEAT  \(monitor.thermalLabel); fans " + (monitor.fanSpeeds.isEmpty ? "none reported" : monitor.fanSpeeds.map { Format.rpm($0) }.joined(separator: ", ")))
-        for process in monitor.processes.sorted(by: { $0.cpu > $1.cpu }).prefix(5) {
-            lines.append("TOP   \(process.name)  \(Format.processPercent(process.cpu)) CPU, \(Format.bytes(process.memory))")
-        }
-        print(lines.joined(separator: "\n"))
+        print(monitor.reportText)
         exit(0)
     }
 
     /// `StatBar --snapshot <file.png>` renders the popover after a few samples and exits,
     /// for checking the layout without clicking the menu bar.
     private func snapshotAndExit(to path: String, light: Bool) async {
-        monitor.start()
-        monitor.setPopoverVisible(true)
-        try? await Task.sleep(for: .seconds(40))
+        if CommandLine.arguments.contains("--snapshot-fixture") {
+            // Worst-case states with every disclosure open, without sampling this Mac.
+            let defaults = UserDefaults.standard
+            var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+            for key in ["showCoreDetails", "showMemoryDetails", "showPowerDetails", "showNetworkDetails",
+                        "showRecentEvents", "showAllVolumes"] {
+                arguments[key] = true
+            }
+            defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+            monitor.loadSnapshotFixture()
+        } else {
+            monitor.start()
+            monitor.setPopoverVisible(true)
+            try? await Task.sleep(for: .seconds(40))
+        }
         let scheme: ColorScheme = light ? .light : .dark
         // ImageRenderer can't draw scroll views or AppKit controls, so render the cards alone.
         let view = StatBarView(monitor: monitor, launchAtLogin: launchAtLogin, isSnapshot: true).cards
@@ -300,7 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         do {
-            guard let image = renderer.cgImage else {
+            guard let rendered = renderer.cgImage, let image = Self.sRGB8(rendered) else {
                 throw AppLaunchMode.LaunchError("Could not render the snapshot.")
             }
             let rep = NSBitmapImageRep(cgImage: image)
@@ -316,6 +314,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         exit(0)
     }
 
+    /// ImageRenderer may return a wide-gamut, 16-bit HDR image (the app icon is wide gamut),
+    /// which viewers show washed out. Snapshots are layout and colour evidence, so flatten
+    /// them to plain 8-bit sRGB.
+    private static func sRGB8(_ image: CGImage) -> CGImage? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: image.width, height: image.height,
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context.makeImage()
+    }
+
     @objc private func togglePopover(_ sender: Any?) {
         guard let button = statusItem?.button else { return }
         let panel = makePopover()
@@ -324,7 +335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         } else {
             makePopoverContent()
             panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            panel.contentViewController?.view.window?.becomeKey()
+            panel.contentViewController?.view.window?.makeKey()
         }
     }
 }

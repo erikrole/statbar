@@ -1,11 +1,13 @@
 # Monitor roadmap
 
+- November 27 UI audit pass, published as **[1.0.3 (9)](https://github.com/erikrole/statbar/releases/tag/v1.0.3)** and installed locally: layout keeps Top apps above the fold, light-mode status contrast, distinct warning/critical, actionable alerts, app and disk context menus, alert muting, menu bar reading choice and Copy Report. See [CHANGELOG](CHANGELOG.md#103). Debug and Release suites pass (62 tests); live and `--snapshot-fixture` renders checked in light and dark. Not yet launched as the installed app: native menu, keyboard, VoiceOver, context menus and status-item width still need a hands-on check.
+
 - October 28 interface pass: **1.0.0 (6)** is installed locally with the shared family UI. A shared identity header with explicit quiet/attention status, consistent section spacing and Settings footer, and Reduced Motion-aware attention transitions. The existing metric palette, native disclosures and compact overview remain. [Verification](docs/verification-2026-10-28-family-ui.md). No public binary release was published.
 
 - October 28: adopted **Monitor** as the display name, with the shared [Mac utility design language](docs/brand/FAMILY.md). Existing technical identities and update feeds remain compatible. The signed renamed build is now installed locally. Source validation, installation checks and distribution boundaries: [rename verification](docs/verification-2026-10-28-naming.md).
 
-Current focus: feedback on the local **1.0.0 (build 6)** family-interface build,
-plus remaining hardware acceptance. Public release remains **1.0.0 (build 5)**.
+Current focus: hands-on check of the 1.0.3 interface (menus, context menus,
+keyboard, VoiceOver), plus remaining hardware acceptance. Public and installed: **1.0.3 (9)**.
 The monitoring overview, alerts, remembered disclosures, automatic signed ZIP
 updates and single-instance behavior are implemented.
 
@@ -28,3 +30,5 @@ updates and single-instance behavior are implemented.
 
 Current evidence and remaining boundaries: [1.0 readiness](docs/1.0-readiness.md).
 Release workflow: [releasing](docs/releasing.md).
+
+Monitor uses the shared updater schedule and its verified stable feed. Install on Quit is optional.

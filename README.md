@@ -40,28 +40,38 @@ covers the whole machine.
   (offline, low battery, a struggling charger, a nearly full disk, critical memory,
   throttling) can also send
   a notification, at most once per condition every 30 minutes; Alerts in the
-  footer settings menu turns that off.
+  footer settings menu turns that off, and Mute Alerts for 1 Hour pauses them (alerts
+  that start while muted and are still active arrive when the mute ends). Click an
+  alert to open Activity Monitor or the relevant Storage, Battery or Network settings.
 - **CPU and GPU:** side-by-side load summaries with about two minutes of history. Expand
-  CPU cores for each core group (Super and Performance on M5) and per-core bars.
-- **Memory:** pressure and used memory at a glance; expand for compressed memory,
-  cached files and swap. Uses Activity Monitor's definition of Memory Used.
+  CPU cores for each core group (Super and Performance on M5) and per-core bars. A
+  one-line Heat row shows macOS thermal state (whether the Mac is throttling) and fan speeds.
+- **Top apps:** by CPU (in cores, the unit alerts use) or memory, with helper processes
+  counted as their app. Right-click an app to show, quit or force quit it.
+- **Memory:** pressure and used memory at a glance; expand for a history graph,
+  compressed memory, cached files and swap. Uses Activity Monitor's definition of Memory Used.
 - **Power:** battery level, charging state and time remaining; expand for battery
-  flow, charger wattage, health and cycles, and apps keeping the Mac awake.
+  flow, charger wattage, health and cycles, and apps keeping the Mac awake. Desktops
+  without a battery list what is keeping them awake in its own section.
 - **Network:** online status, live download/upload graphs and the active interface;
-  expand for Ethernet link speed, IP address, router and GlobalProtect status.
+  expand for Ethernet link speed, IP address, router, GlobalProtect status, the
+  two-minute peak and totals since the connection came up. Both graphs share one
+  scale with a 100 KB/s floor.
   Wi-Fi network names are left out because they need Location Services.
 - **Disks:** free space on the startup disk and any local media drives (network
   shares are skipped so a slow NAS can't stall the menu), plus live read and write.
-- **Heat:** macOS thermal state (whether the Mac is throttling) and fan speeds.
-- **Top apps:** by CPU or memory, with helper processes counted as their app.
+  Four volumes show, then "N more". Click to open; right-click an external drive to eject it.
 
 Charts use blue for CPU, cores and downloads, purple for GPU, teal for disks,
 and orange for uploads. Healthy memory, battery and network indicators are green;
-warning and critical readings retain their yellow, orange and red cues.
+warning is orange and critical red. Status words use darker variants in light
+appearance so they stay readable. In the menu bar, warning shows a triangle and
+critical a filled triangle.
 
 Detail sections start collapsed and remember their state, along with the Top apps
 sort order, when the popover reopens. The fixed footer keeps Activity Monitor one
-click away; its settings menu contains Alerts, Launch at login and Quit Monitor.
+click away; its settings menu contains Alerts (and muting), Menu Bar Shows (CPU,
+Memory or icon only), Open at login, Copy Report (the `--report` text), updates and Quit Monitor.
 
 Everything is read through public, unprivileged interfaces (Mach host statistics,
 sysctl, the IORegistry, IOKit power assertions, SystemConfiguration, read-only SMC
@@ -116,7 +126,9 @@ The Codex Run action uses the same script. It builds an unsigned local app under
 `StatBar --report [seconds]` samples (4.5 s by default; up to 86400 s) and prints every reading and
 active insight;
 `StatBar --snapshot file.png` renders the popover's cards to an image after 40 seconds.
-Add `--snapshot-light` for light appearance. Launch-only defaults
+Add `--snapshot-light` for light appearance, and `--snapshot-fixture` to render a fixed
+worst-case state (alerts, critical heat, five volumes, no battery or GPU reading, long
+names) with every disclosure open, immediately and without sampling. Launch-only defaults
 such as `-showCoreDetails YES`, `-showMemoryDetails YES`, `-showPowerDetails YES`
 and `-showNetworkDetails YES` expand details for diagnostics without changing
 the saved disclosure preferences.
@@ -169,7 +181,9 @@ Stable updates install automatically at launch by default. Turn this off with
 **Settings → Update automatically**. Failed automatic installation stops retrying
 after two attempts. The Settings menu also shows the installed version and build.
 
-`project.yml` pins the public [AppUpdater](https://github.com/erikrole/AppUpdater) package to `9ada219929d278da23a003382ed599d4590f78ec`; rerun XcodeGen after changing the pin. Keep package resolution checked in. App and package targets require **macOS 27**. The host retains its save and busy checks during updater relaunch; no forced-exit fallback is configured.
+`project.yml` pins the public [AppUpdater](https://github.com/erikrole/app-updater) package to `e40e410da1362a5fd4b88f5b479b34af9c530d5b`; rerun XcodeGen after changing the pin. Keep package resolution checked in. App and package targets require **macOS 27**. The host retains its save and busy checks during updater relaunch; no forced-exit fallback is configured.
 
 See [releasing](docs/releasing.md) for the signed ZIP workflow and recorded release
 evidence. GitHub publication is a separate step from preparing the local artifact.
+
+Monitor uses the shared updater schedule and its verified stable feed. Install on Quit is optional.
