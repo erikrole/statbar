@@ -15,16 +15,51 @@ enum Format {
         return Int((clamped * 100).rounded())
     }
 
+    /// Menu bar percentage padded with trailing figure spaces to the width of "100%",
+    /// so the symbol beside it never moves as the digit count changes.
+    static func menuBarPercent(_ fraction: Double) -> String {
+        let text = percent(fraction)
+        let digits = text.filter(\.isNumber).count
+        return text + String(repeating: "\u{2007}", count: max(0, 3 - max(digits, 1)))
+    }
+
+    /// Memory totals for a summary line: "58.6 GB of 128 GB", not "58.63 GB".
+    static func gigabytes(_ value: UInt64) -> String {
+        let gb = Double(value) / 1_073_741_824
+        guard gb.isFinite else { return "–" }
+        let digits = gb >= 100 || gb == gb.rounded() ? 0 : 1
+        return gb.formatted(.number.precision(.fractionLength(digits))) + " GB"
+    }
+
+    /// Process CPU as cores, the unit the insights use: 0.3, 2.4, 12.
+    static func processCores(_ cpuPercent: Double) -> String {
+        guard cpuPercent.isFinite else { return "–" }
+        let cores = max(cpuPercent, 0) / 100
+        if cores > 0 && cores < 0.05 { return "<0.1" }
+        return cores >= 10 ? posix("%.0f", cores) : posix("%.1f", cores)
+    }
+
     static func bytes(_ value: UInt64) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(clamping: value), countStyle: .memory)
+        byteCount(Int64(clamping: value), style: .memory)
     }
 
     static func diskBytes(_ value: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: max(value, 0), countStyle: .file)
+        byteCount(max(value, 0), style: .file)
+    }
+
+    /// A running byte total held as a Double (session network totals).
+    static func transferred(_ bytes: Double) -> String {
+        byteCount(clampedByteCount(bytes), style: .file)
     }
 
     static func rate(_ bytesPerSecond: Double) -> String {
-        ByteCountFormatter.string(fromByteCount: clampedByteCount(bytesPerSecond), countStyle: .file) + "/s"
+        byteCount(clampedByteCount(bytesPerSecond), style: .file) + "/s"
+    }
+
+    /// `ByteCountFormatter` spells zero as "Zero KB", which reads oddly next to numbers
+    /// ("Zero KB/s"), so zero gets the same "0 KB" shape as every other value.
+    private static func byteCount(_ count: Int64, style: ByteCountFormatter.CountStyle) -> String {
+        count == 0 ? "0 KB" : ByteCountFormatter.string(fromByteCount: count, countStyle: style)
     }
 
     static func linkSpeed(_ bitsPerSecond: UInt64) -> String {

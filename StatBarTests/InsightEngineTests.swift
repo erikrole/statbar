@@ -35,7 +35,9 @@ final class InsightEngineTests: XCTestCase {
         engine.update(signals(at: 30) { $0.processes = hog })
         XCTAssertTrue(engine.active.isEmpty)
         let fresh = engine.update(signals(at: 61) { $0.processes = hog })
-        XCTAssertEqual(fresh.first?.title, "Grok Bot is using 2.4 cores")
+        XCTAssertEqual(fresh.first?.title, "Grok Bot is busy")
+        XCTAssertEqual(fresh.first?.detail?.hasPrefix("2.4 cores for"), true, "changing numbers stay out of the title")
+        XCTAssertEqual(fresh.first?.action, .activityMonitor)
         XCTAssertFalse(fresh.first?.notifies ?? true, "busy apps are informational only")
         // Cooling off clears it, and the timer restarts.
         engine.update(signals(at: 70) { $0.processes = [] })
@@ -138,11 +140,23 @@ final class InsightEngineTests: XCTestCase {
         XCTAssertEqual(engine.events.first?.title, "Media ejected")
     }
 
+    func testRecentEventsExpire() {
+        var engine = InsightEngine()
+        engine.update(signals(at: 0))
+        engine.update(signals(at: 10) { $0.online = false })
+        XCTAssertEqual(engine.events.map(\.title), ["Went offline"])
+        engine.update(signals(at: InsightEngine.eventLifetime - 60) { $0.online = false })
+        XCTAssertEqual(engine.events.count, 1, "still recent")
+        engine.update(signals(at: InsightEngine.eventLifetime + 20) { $0.online = false })
+        XCTAssertTrue(engine.events.isEmpty, "a two-hour-old event isn't recent")
+    }
+
     func testNearlyFullDisk() {
         var engine = InsightEngine()
         let full = VolumeInfo(id: "b", name: "Media", url: URL(filePath: "/Volumes/Media"), total: 4_000_000_000_000, available: 300_000_000_000, isInternal: false)
         engine.update(signals(at: 0) { $0.volumes = [full] })
         XCTAssertEqual(engine.active.first?.title, "Media is almost full")
+        XCTAssertEqual(engine.active.first?.action, .storageSettings)
         XCTAssertEqual(engine.active.first?.severity, .warning, "7.5% free warns")
         let fuller = VolumeInfo(id: "b", name: "Media", url: URL(filePath: "/Volumes/Media"), total: 4_000_000_000_000, available: 30_000_000_000, isInternal: false)
         engine.update(signals(at: 10) { $0.volumes = [fuller] })

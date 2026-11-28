@@ -52,6 +52,23 @@ final class StatMonitorTests: XCTestCase {
         XCTAssertEqual(monitor.uploadHistory.last, 0)
     }
 
+    func testSessionTotalsCountFromTheRouteBaselineAndResetOnSwitch() {
+        let monitor = StatMonitor()
+        networkSample(monitor, bytes: 100, seconds: 0)
+        XCTAssertEqual(monitor.sessionDownloadBytes, 0)
+        XCTAssertEqual(monitor.connectedSince, start)
+        networkSample(monitor, bytes: 500, seconds: 2)
+        XCTAssertEqual(monitor.sessionDownloadBytes, 400)
+        // A missed read (or sampling paused while the displays slept) loses no bytes.
+        networkSample(monitor, bytes: nil, seconds: 4)
+        networkSample(monitor, bytes: 10_100, seconds: 3_600)
+        XCTAssertEqual(monitor.sessionDownloadBytes, 10_000)
+        XCTAssertEqual(monitor.sessionUploadBytes, 10_000)
+        networkSample(monitor, interface: "en1", bytes: 50, seconds: 3_602)
+        XCTAssertEqual(monitor.sessionDownloadBytes, 0)
+        XCTAssertEqual(monitor.connectedSince, start.addingTimeInterval(3_602))
+    }
+
     func testInterfaceSwitchAndFailedCounterReadResetRateBaseline() {
         let monitor = StatMonitor()
         networkSample(monitor, bytes: 100, seconds: 0)

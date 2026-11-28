@@ -16,6 +16,30 @@ struct Insight: Identifiable, Equatable, Sendable {
     let since: Date
     /// Whether this is worth a notification, not just a line in the popup.
     let notifies: Bool
+    /// Where clicking the row takes you, if anywhere.
+    var action: Action? = nil
+
+    enum Action: Equatable, Sendable {
+        case activityMonitor, storageSettings, batterySettings, networkSettings
+
+        var url: URL {
+            switch self {
+            case .activityMonitor: URL(filePath: "/System/Applications/Utilities/Activity Monitor.app")
+            case .storageSettings: URL(string: "x-apple.systempreferences:com.apple.settings.Storage")!
+            case .batterySettings: URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension")!
+            case .networkSettings: URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension")!
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .activityMonitor: "Open Activity Monitor"
+            case .storageSettings: "Open Storage Settings"
+            case .batterySettings: "Open Battery Settings"
+            case .networkSettings: "Open Network Settings"
+            }
+        }
+    }
 }
 
 /// One tick's worth of readings, gathered by `StatMonitor`.
@@ -85,6 +109,8 @@ struct InsightEngine {
     private var eventCounter = 0
 
     static let maxEvents = 12
+    /// "Recent" is about what just happened; a drive mounted this morning isn't news.
+    static let eventLifetime: TimeInterval = 2 * 60 * 60
 
     /// Folds in one tick and returns the insights that just became active (for notifications).
     @discardableResult
@@ -93,6 +119,7 @@ struct InsightEngine {
         if let processes = signals.processes { lastProcesses = processes }
         if let blockers = signals.sleepBlockers { trackBlockers(blockers, now: now) }
         logEvents(signals, now: now)
+        events.removeAll { now.timeIntervalSince($0.since) > Self.eventLifetime }
 
         var conditions: [Insight] = []
         conditions += runawayApps(now: now)
@@ -146,10 +173,11 @@ struct InsightEngine {
                 id: "runaway|\(process.name)",
                 severity: custom == nil ? .info : .warning,
                 symbol: "flame",
-                title: "\(process.name) is using \(Format.cores(process.cpu)) cores",
-                detail: "For \(Format.duration(now.timeIntervalSince(since))). Expected during a render or export.",
+                title: "\(process.name) is busy",
+                detail: "\(Format.cores(process.cpu)) cores for \(Format.duration(now.timeIntervalSince(since))). Expected during a render or export.",
                 since: since,
-                notifies: custom != nil
+                notifies: custom != nil,
+                action: .activityMonitor
             ))
         }
         return insights
@@ -170,7 +198,8 @@ struct InsightEngine {
                 title: memory.pressure == .critical ? "Memory is critically low" : "Memory is under pressure",
                 detail: "\(culprit) Swap is \(Format.bytes(memory.swapUsed)).".trimmingCharacters(in: .whitespaces),
                 since: since,
-                notifies: memory.pressure == .critical
+                notifies: memory.pressure == .critical,
+                action: .activityMonitor
             ))
         } else if memory.pressure == .normal {
             _ = sustained("memory", false, for: 0, now: now)
@@ -205,7 +234,8 @@ struct InsightEngine {
             title: hot ? "Your Mac is throttling to cool down" : "Your Mac is running warm",
             detail: culprit.map { "\($0.name) is the busiest app (\(Format.cores($0.cpu)) cores)." },
             since: since,
-            notifies: hot
+            notifies: hot,
+            action: .activityMonitor
         )]
     }
 
@@ -225,7 +255,8 @@ struct InsightEngine {
                 title: "Battery at \(battery.percent)%",
                 detail: battery.remainingLabel.map { "\($0) at the current draw." },
                 since: since,
-                notifies: true
+                notifies: true,
+                action: .batterySettings
             ))
         }
         // Plugged in but the battery is still draining: the charger can't keep up.
@@ -239,7 +270,8 @@ struct InsightEngine {
                 title: "\(charger) can't keep up",
                 detail: "The battery is still draining \(Format.wholeWatts(battery.flowWatts ?? 0)) while plugged in. Use a stronger charger or ease the load.",
                 since: since,
-                notifies: true
+                notifies: true,
+                action: .batterySettings
             ))
         }
         return insights
@@ -261,7 +293,8 @@ struct InsightEngine {
                 title: "\(volume.name) is almost full",
                 detail: "\(Format.diskBytes(volume.available)) free of \(Format.diskBytes(volume.total)).",
                 since: now,
-                notifies: true
+                notifies: true,
+                action: .storageSettings
             )
         }
     }
@@ -275,7 +308,8 @@ struct InsightEngine {
             title: "You're offline",
             detail: signals.transport == .none ? "No network connection." : "Connected to \(signals.transport.rawValue), but the internet isn't reachable.",
             since: since,
-            notifies: true
+            notifies: true,
+            action: .networkSettings
         )]
     }
 
@@ -292,7 +326,8 @@ struct InsightEngine {
                 title: "CPU above \(Format.percent(cpuLimit))",
                 detail: "For \(Format.duration(now.timeIntervalSince(since))). Check the top processes below.",
                 since: since,
-                notifies: true
+                notifies: true,
+                action: .activityMonitor
             ))
         }
         let uploadLimit = thresholds.uploadAlertBytesPerSecond
@@ -306,7 +341,8 @@ struct InsightEngine {
                 title: "Uploading over \(Format.rate(uploadLimit))",
                 detail: "For \(Format.duration(now.timeIntervalSince(since))). A sync or backup is the usual cause.",
                 since: since,
-                notifies: true
+                notifies: true,
+                action: .networkSettings
             ))
         }
         return insights
@@ -324,7 +360,8 @@ struct InsightEngine {
                 title: "\(trend.name) fills in about \(days) day\(days == 1 ? "" : "s")",
                 detail: "At the rate free space fell over the last three days.",
                 since: now,
-                notifies: true
+                notifies: true,
+                action: .storageSettings
             ))
         }
         if let health = signals.battery?.health, health < thresholds.batteryHealthNote {
@@ -336,7 +373,8 @@ struct InsightEngine {
                 title: "Battery holds \(Format.percent(health)) of its original charge",
                 detail: "Below 80%\(cycles). Apple suggests service at this point.",
                 since: now,
-                notifies: false
+                notifies: false,
+                action: .batterySettings
             ))
         }
         return insights
@@ -371,10 +409,12 @@ struct InsightEngine {
                 id: "awake|\(process)",
                 severity: .info,
                 symbol: "moon.zzz",
-                title: "\(process) has kept your Mac awake for \(Format.duration(now.timeIntervalSince(since)))",
-                detail: lastBlockers.first { $0.process == process }?.reason,
+                title: "\(process) is keeping your Mac awake",
+                detail: (["For \(Format.duration(now.timeIntervalSince(since)))"]
+                    + [lastBlockers.first { $0.process == process }?.reason].compactMap { $0 }).joined(separator: " · "),
                 since: since,
-                notifies: false
+                notifies: false,
+                action: .activityMonitor
             )
         }
     }
