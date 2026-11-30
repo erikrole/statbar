@@ -102,6 +102,17 @@ to refresh `feeds/statbar.json` in the `erikrole/releases` repository.
 Do not commit certificates, private keys, provisioning assets, or notarization
 credentials.
 
+## Monitor 1.0.4 (build 10)
+
+[Monitor 1.0.4](https://github.com/erikrole/statbar/releases/tag/v1.0.4) ships from
+`56514f265554163b7a67e8f96f396b13e4920045`. Apple accepted notarization submission
+`4adc70e1-0731-45d4-a911-15d64d796627`. The extracted ZIP passed signature, staple,
+Gatekeeper and checksum checks. All 82 Release tests passed. AppUpdater verified the
+upgrade from the public 1.0.3 app and rollback in an isolated directory. The public ZIP
+matched the verified archive byte for byte. Stable feed commit `79c42c7` lists 1.0.4 first.
+
+SHA-256: `9589787d2c7331445aaebe6366b8e2ee05ee6a2aab8d888e95e6d7d8222d8c52`.
+
 ## Verified release: 1.0.3 (build 9)
 
 Published November 27, 2026 as [Monitor 1.0.3](https://github.com/erikrole/statbar/releases/tag/v1.0.3)

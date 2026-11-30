@@ -7,7 +7,7 @@
 - October 28: adopted **Monitor** as the display name, with the shared [Mac utility design language](docs/brand/FAMILY.md). Existing technical identities and update feeds remain compatible. The signed renamed build is now installed locally. Source validation, installation checks and distribution boundaries: [rename verification](docs/verification-2026-10-28-naming.md).
 
 Current focus: hands-on check of the 1.0.3 interface (menus, context menus,
-keyboard, VoiceOver), plus remaining hardware acceptance. Public and installed: **1.0.3 (9)**.
+keyboard, VoiceOver), plus remaining hardware acceptance. The public release is **[1.0.4 (10)](https://github.com/erikrole/statbar/releases/tag/v1.0.4)**.
 The monitoring overview, alerts, remembered disclosures, automatic signed ZIP
 updates and single-instance behavior are implemented.
 
