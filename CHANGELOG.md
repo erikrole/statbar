@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4
+
+- Monitor spends less time sampling background processes, especially on the first reading after launch or wake.
+- CPU readings stay accurate when macOS reuses a process ID or a CPU tick counter wraps.
+- Network session totals restart when an interface counter resets, even after a missed reading. A delayed reachability update from before sleep can no longer replace the current reading.
+- The low-battery alert clears when charge recovers to 22%.
+
 ## 1.0.3
 
 Interface and alert pass from the November 27 UI audit.
