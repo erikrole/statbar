@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
         }
         monitor = StatMonitor()
+        monitor.persistsHistory = !launchMode.isDiagnostic
         super.init()
     }
 
@@ -228,18 +229,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard presentation != appliedPresentation else { return }
         let imageChanged = appliedPresentation?.attention != presentation.attention
             || appliedPresentation?.reading != presentation.reading
+            || appliedPresentation?.graph != presentation.graph
         appliedPresentation = presentation
         if button.title != presentation.title {
             button.title = presentation.title
         }
         if imageChanged {
-            button.image = statusImage(for: presentation.attention, reading: presentation.reading)
+            button.image = presentation.graph.map { Self.graphImage($0, attention: presentation.attention) }
+                ?? statusImage(for: presentation.attention, reading: presentation.reading)
         }
         let summary = monitor.accessibilitySummary
         if button.toolTip != summary {
             button.toolTip = summary
             button.setAccessibilityLabel(summary)
         }
+    }
+
+    /// Bars for the recent CPU samples, sized to the fixed status item. A template image unless something
+    /// needs attention, so it follows the menu bar's light or dark appearance.
+    static func graphImage(_ bars: [UInt8], attention: MenuBarAttention) -> NSImage {
+        let size = NSSize(width: 42, height: 16)
+        let tint: NSColor = switch attention {
+        case .critical: .systemRed
+        case .warning: .systemOrange
+        case .none: .black
+        }
+        let image = NSImage(size: size, flipped: false) { rect in
+            let slot = rect.width / CGFloat(max(bars.count, 1))
+            tint.withAlphaComponent(0.25).setFill()
+            NSBezierPath(rect: NSRect(x: 0, y: 1, width: rect.width, height: 1)).fill()
+            tint.setFill()
+            for (index, bar) in bars.enumerated() where bar > 0 {
+                let height = (rect.height - 2) * CGFloat(bar) / 8
+                NSBezierPath(roundedRect: NSRect(x: CGFloat(index) * slot + 0.5, y: 1, width: max(slot - 1, 1), height: height),
+                             xRadius: 0.75, yRadius: 0.75).fill()
+            }
+            return true
+        }
+        image.isTemplate = attention == .none
+        return image
     }
 
     private func statusImage(for attention: MenuBarAttention, reading: MenuBarReading) -> NSImage? {

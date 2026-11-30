@@ -57,6 +57,30 @@ final class StatMonitor {
             if notificationsEnabled { Self.requestNotificationPermission() }
         }
     }
+    /// Hourly history on disk. Updated every tick but published only when an hour closes.
+    @ObservationIgnored private var history = StatMonitor.loadHistory()
+    private(set) var historyDays: [DaySummary] = []
+    @ObservationIgnored private var startupDiskTrend: (name: String, days: Double)?
+    @ObservationIgnored private var lastHistorySample: Date?
+    /// Off for `--report`, `--snapshot` and `--measure-idle`, which must not touch your saved history.
+    @ObservationIgnored var persistsHistory = true
+
+    private static func loadHistory() -> UsageHistory {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? UsageHistory.load() : UsageHistory()
+    }
+
+    private var engine: InsightEngine = {
+        var engine = InsightEngine()
+        engine.thresholds = AlertPreferences.load().thresholds()
+        return engine
+    }()
+    /// Your own alert levels, from the Settings menu.
+    var alertPreferences = AlertPreferences.load() {
+        didSet {
+            alertPreferences.save()
+            engine.thresholds = alertPreferences.thresholds()
+        }
+    }
     /// "Mute alerts for 1 hour": notifications pause, the popover still shows everything.
     var alertsMutedUntil: Date? = UserDefaults.standard.object(forKey: "alertsMutedUntil") as? Date {
         didSet { UserDefaults.standard.set(alertsMutedUntil, forKey: "alertsMutedUntil") }
@@ -69,7 +93,6 @@ final class StatMonitor {
             onSample?()
         }
     }
-    private var engine = InsightEngine()
     private var hasDetail = false
     private var notificationSchedule = NotificationSchedule()
     var attentionLevel: Insight.Severity? { insights.map(\.severity).max() }
@@ -195,6 +218,7 @@ final class StatMonitor {
         // in the idle footprint.
         autoreleasepool {
             sampleFast()
+            recordHistory()
             thermalState = ProcessInfo.processInfo.thermalState
             // Detail every tick while you're looking, otherwise every 30 s so StatBar can
             // still notice a runaway app, a full disk or a mounted drive on its own.
@@ -215,6 +239,8 @@ final class StatMonitor {
         signals.transport = network.transport
         signals.interfaceName = network.interfaceName
         signals.vpnConnected = vpnStatusKnown ? network.vpnTunnel != nil : nil
+        signals.uploadRate = uploadRate
+        signals.startupDiskFull = startupDiskTrend
         if hasDetail {
             signals.processes = processes
             signals.volumes = alertVolumes
@@ -274,6 +300,22 @@ final class StatMonitor {
         // Command-line overrides live in NSArgumentDomain as strings. bool(forKey:)
         // interprets those as well as persisted Bool values without changing either.
         defaults.object(forKey: "notificationsEnabled") == nil || defaults.bool(forKey: "notificationsEnabled")
+    }
+
+    private func recordHistory(now: Date = Date()) {
+        // Count the real time since the last sample (capped), so a slow tick doesn't undercount bytes.
+        let seconds = lastHistorySample.map { min(max(now.timeIntervalSince($0), 0), Self.interval * 5) } ?? Self.interval
+        lastHistorySample = now
+        let startup = volumes.first { $0.url.path == "/" } ?? volumes.first(where: \.isInternal)
+        let closed = history.record(cpu: cpu, memory: memory?.usedFraction, downloadRate: downloadRate, uploadRate: uploadRate,
+                                    seconds: seconds, startupFree: startup?.available, at: now)
+        if closed || historyDays.isEmpty {
+            if closed, persistsHistory, !Self.isRunningTests { history.save() }
+            historyDays = history.days(7)
+            startupDiskTrend = startup.flatMap { volume in
+                history.daysUntilStartupFull(now: now).map { (volume.name, $0) }
+            }
+        }
     }
 
     private func sampleFast() {
@@ -498,6 +540,9 @@ final class StatMonitor {
         guard paused != isPaused else { return }
         isPaused = paused
         if paused {
+            // Keep the partial hour across sleep; the gap itself isn't counted.
+            if persistsHistory, !Self.isRunningTests { history.save() }
+            lastHistorySample = nil
             samplingTask?.cancel()
             samplingTask = nil
             stopPathMonitoring()
@@ -556,7 +601,7 @@ final class StatMonitor {
     /// assigning an image or title marks the menu bar dirty in WindowServer.
     var menuBarPresentation: MenuBarPresentation {
         var presentation = MenuBarPresentation.make(cpu: cpu, memory: memory?.usedFraction, reading: menuBarReading,
-                                                    attention: attentionLevel, topInsightID: insights.first?.id)
+                                                    attention: attentionLevel, topInsightID: insights.first?.id, graph: menuBarReading == .graph ? cpuHistory : nil)
         // The tooltip reads CPU; when the title doesn't, key on CPU so it stays current.
         if menuBarReading != .cpu { presentation.tooltipKey = Format.percentValue(cpu) }
         return presentation
@@ -697,11 +742,12 @@ enum MenuBarAttention: Hashable {
 }
 
 enum MenuBarReading: String, CaseIterable, Identifiable, Sendable {
-    case cpu, memory, iconOnly
+    case cpu, memory, iconOnly, graph
     var id: Self { self }
 
     var label: String {
         switch self {
+        case .graph: "CPU graph"
         case .cpu: "CPU"
         case .memory: "Memory"
         case .iconOnly: "Icon only"
@@ -712,6 +758,11 @@ enum MenuBarReading: String, CaseIterable, Identifiable, Sendable {
 struct MenuBarPresentation: Equatable {
     var title: String
     var attention: MenuBarAttention
+    /// Graph mode: the last samples as 0–8 bar heights, so the image only redraws when a bar changes.
+    var graph: [UInt8]? = nil
+
+    static let graphBars = 14
+
     var reading: MenuBarReading = .cpu
     /// The top insight's stable id, so the tooltip refreshes when the reason changes
     /// without redrawing for every changing number in its title.
@@ -721,17 +772,21 @@ struct MenuBarPresentation: Equatable {
     var tooltipKey: Int?
 
     static func make(cpu: Double, memory: Double? = nil, reading: MenuBarReading = .cpu,
-                     attention: Insight.Severity?, topInsightID: String? = nil) -> MenuBarPresentation {
+                     attention: Insight.Severity?, topInsightID: String? = nil, graph history: [Double]? = nil) -> MenuBarPresentation {
         let level: MenuBarAttention = switch attention {
         case .critical: .critical
         case .warning: .warning
         default: .none
         }
+        let graph = level == .none ? history.map { values in
+            let recent = values.suffix(graphBars).map { UInt8((min(max($0.isFinite ? $0 : 0, 0), 1) * 8).rounded()) }
+            return Array(repeating: 0, count: graphBars - recent.count) + recent
+        } : nil
         let title = switch reading {
         case .cpu: Format.menuBarPercent(cpu)
         case .memory: memory.map(Format.menuBarPercent) ?? Format.menuBarPercent(.nan)
-        case .iconOnly: ""
+        case .graph, .iconOnly: ""
         }
-        return MenuBarPresentation(title: title, attention: level, reading: reading, topInsightID: topInsightID)
+        return MenuBarPresentation(title: graph == nil ? title : "", attention: level, graph: graph, reading: reading, topInsightID: topInsightID)
     }
 }

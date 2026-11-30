@@ -43,6 +43,12 @@ covers the whole machine.
   footer settings menu turns that off, and Mute Alerts for 1 Hour pauses them (alerts
   that start while muted and are still active arrive when the mute ends). Click an
   alert to open Activity Monitor or the relevant Storage, Battery or Network settings.
+
+  **Alert When** (footer settings menu) adds your own notified alerts, each held
+  for five minutes: one app above 1/2/4/8 cores, total CPU above 70/80/90%, or
+  uploads above 1/5/20/50 MB/s. Monitor also warns when the startup disk is on
+  track to fill within two weeks (from its last three days of free space) and
+  notes when battery health drops below 80%.
 - **CPU and GPU:** side-by-side load summaries with about two minutes of history. Expand
   CPU cores for each core group (Super and Performance on M5) and per-core bars. A
   one-line Heat row shows macOS thermal state (whether the Mac is throttling) and fan speeds.
@@ -61,6 +67,13 @@ covers the whole machine.
 - **Disks:** free space on the startup disk and any local media drives (network
   shares are skipped so a slow NAS can't stall the menu), plus live read and write.
   Four volumes show, then "N more". Click to open; right-click an external drive to eject it.
+
+- **Past 7 days:** daily average and peak CPU and network totals. Monitor keeps
+  an hourly summary of system-wide numbers only (no app names or addresses) for
+  30 days in `~/Library/Application Support/StatBar/history.json`. Diagnostic
+  launches never write it.
+
+Select **CPU graph** under **Menu Bar Shows** for recent CPU usage. Warning and critical alerts temporarily replace the graph with their status symbol.
 
 Charts use blue for CPU, cores and downloads, purple for GPU, teal for disks,
 and orange for uploads. Healthy memory, battery and network indicators are green;
