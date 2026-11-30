@@ -126,8 +126,6 @@ struct InsightEngine {
         return active.filter { !previous.contains($0.id) }
     }
 
-    var highestSeverity: Insight.Severity? { active.map(\.severity).max() }
-
     // MARK: - Sustained conditions
 
     /// Returns the start time once `condition` has held for `duration`, else nil.
@@ -228,8 +226,8 @@ struct InsightEngine {
         // Hysteresis: enter at 20%, leave at 22%, so a battery hovering on the line
         // doesn't flicker in and out of the list.
         let wasLow = active.contains { $0.id.hasPrefix("battery|") }
-        let limit = wasLow ? thresholds.lowBattery + 2 : thresholds.lowBattery
-        if let since = sustained("battery", !battery.isPluggedIn && battery.percent <= limit, for: 0, now: now) {
+        let isLow = wasLow ? battery.percent < thresholds.lowBattery + 2 : battery.percent <= thresholds.lowBattery
+        if let since = sustained("battery", !battery.isPluggedIn && isLow, for: 0, now: now) {
             let critical = battery.percent <= thresholds.criticalBattery
             insights.append(Insight(
                 id: critical ? "battery|critical" : "battery|low",

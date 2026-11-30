@@ -44,16 +44,6 @@ final class LaunchAtLoginController {
         status == .requiresApproval
     }
 
-    var statusText: String {
-        switch status {
-        case .enabled: "On"
-        case .requiresApproval: "Needs approval"
-        case .notRegistered: "Off"
-        case .notFound: "Unavailable"
-        @unknown default: "Unknown"
-        }
-    }
-
     func setEnabled(_ enabled: Bool) {
         defaults.set(enabled, forKey: LaunchAtLoginPolicy.preferenceKey)
         enabled ? enable() : disable()

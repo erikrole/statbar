@@ -167,3 +167,24 @@ The final app was rebuilt and launched locally from changes based on
 `bcd6b0613f6d9bc19375313a8951b79913eb3c93`. Source-control publication is separate
 from deployment: no deployment, signed release or notarization was run for this
 UI follow-up. `git diff --check` passed.
+
+## November 29, 2026 process sampler comparison
+
+On the same M5 Max, compared with `5fb5eee`, the quick process reader skips path
+lookups and grouping when establishing its first CPU baseline. Later readings reuse
+a path buffer and cache display names for executable paths present in the previous
+sample. Each reading still obtains the live path and checks the process start time.
+
+| Median elapsed time | Baseline | Changed |
+| --- | ---: | ---: |
+| First quick process sample | 20.14 ms | 5.88 ms |
+| Subsequent quick process sample | 19.78 ms | 12.34 ms |
+| Default headless report, including 4.5 s of collection | 4.989 s | 5.008 s |
+
+The standalone optimized sampler ran twice per revision in baseline, changed,
+changed, baseline order. Each run measured 40 baseline-establishing reads and
+120 subsequent reads. The table averages the two run medians. The separate
+report benchmark ran four times per optimized app in alternating pairs. Median
+child CPU time was 0.242 s before and 0.233 s after. Process counts and other
+work on the Mac could vary. The report timing measures the whole command,
+including its requested observation interval.

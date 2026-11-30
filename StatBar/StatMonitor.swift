@@ -71,9 +71,7 @@ final class StatMonitor {
     }
     private var engine = InsightEngine()
     private var hasDetail = false
-    private var lastNotified: [String: Date] = [:]
-    /// Alerts that became active while muted, delivered if still active when the mute ends.
-    private var heldWhileMuted: Set<String> = []
+    private var notificationSchedule = NotificationSchedule()
     var attentionLevel: Insight.Severity? { insights.map(\.severity).max() }
 
     // Power (formerly PowerBar)
@@ -104,7 +102,8 @@ final class StatMonitor {
     /// stay right across display sleep, when sampling pauses.
     private var sessionBaseline: InterfaceCounters?
     private let networkReader = SystemNetworkReader()
-    private var lastCounters: (interface: String, counters: InterfaceCounters, at: Date)?
+    private var lastCounters: InterfaceCounters?
+    private var lastRateSampleAt: Date?
 
     private var cpuReader = CPUReader()
     private let fans = FanReader()
@@ -167,10 +166,10 @@ final class StatMonitor {
         pathMonitor = monitor
         // One evaluator for the life of a wake. The handler only publishes when the
         // up/down bit changes, so a repeated path callback does not wake the UI.
-        monitor.pathUpdateHandler = { [weak self] path in
+        monitor.pathUpdateHandler = { [weak self, weak monitor] path in
             let online = path.status == .satisfied
             Task { @MainActor in
-                guard let self, !self.isPaused, self.internetReachable != online else { return }
+                guard let self, let monitor, self.pathMonitor === monitor, self.internetReachable != online else { return }
                 self.internetReachable = online
             }
         }
@@ -227,23 +226,32 @@ final class StatMonitor {
         notify(fresh)
     }
 
-    /// Notifies once per condition, and not again for the same condition within 30 min,
-    /// so something that flaps doesn't nag.
+    struct NotificationSchedule {
+        private var lastNotified: [String: Date] = [:]
+        private var heldWhileMuted: Set<String> = []
+
+        mutating func due(fresh: [Insight], active: [Insight], mutedUntil: Date?, at now: Date) -> [Insight] {
+            if let mutedUntil, mutedUntil > now {
+                heldWhileMuted.formUnion(fresh.filter(\.notifies).map(\.id))
+                return []
+            }
+            var candidates = fresh
+            if !heldWhileMuted.isEmpty {
+                candidates += active.filter { heldWhileMuted.contains($0.id) }
+                heldWhileMuted.removeAll()
+            }
+            return candidates.filter { insight in
+                guard insight.notifies else { return false }
+                if let last = lastNotified[insight.id], now.timeIntervalSince(last) < 30 * 60 { return false }
+                lastNotified[insight.id] = now
+                return true
+            }
+        }
+    }
+
     private func notify(_ fresh: [Insight]) {
         guard notificationsEnabled, !Self.isRunningTests else { return }
-        let now = Date()
-        if let alertsMutedUntil, alertsMutedUntil > now {
-            heldWhileMuted.formUnion(fresh.filter(\.notifies).map(\.id))
-            return
-        }
-        var due = fresh
-        if !heldWhileMuted.isEmpty {
-            due += insights.filter { heldWhileMuted.contains($0.id) && !fresh.contains($0) }
-            heldWhileMuted = []
-        }
-        for insight in due where insight.notifies {
-            if let last = lastNotified[insight.id], now.timeIntervalSince(last) < 30 * 60 { continue }
-            lastNotified[insight.id] = now
+        for insight in notificationSchedule.due(fresh: fresh, active: insights, mutedUntil: alertsMutedUntil, at: Date()) {
             let content = UNMutableNotificationContent()
             content.title = insight.title
             if let detail = insight.detail { content.body = detail }
@@ -317,6 +325,7 @@ final class StatMonitor {
             vpnStatusKnown = route.interfaceName == nil
             detailsInterface = nil
             lastCounters = nil
+            lastRateSampleAt = nil
             downloadRate = 0
             uploadRate = 0
             sessionDownloadBytes = 0
@@ -334,21 +343,21 @@ final class StatMonitor {
             network.transport = identity.transport
             network.displayName = identity.displayName
         }
-        guard let name = route.interfaceName else {
+        guard route.interfaceName != nil else {
             Self.append(0, to: &downloadHistory)
             Self.append(0, to: &uploadHistory)
             return
         }
         if let counters {
-            if let last = lastCounters, last.interface == name {
-                let elapsed = max(now.timeIntervalSince(last.at), 0.5)
-                downloadRate = counterRate(from: last.counters.receivedBytes, to: counters.receivedBytes, over: elapsed)
-                uploadRate = counterRate(from: last.counters.sentBytes, to: counters.sentBytes, over: elapsed)
+            if let last = lastCounters, let lastRateSampleAt {
+                let elapsed = max(now.timeIntervalSince(lastRateSampleAt), 0.5)
+                downloadRate = counterRate(from: last.receivedBytes, to: counters.receivedBytes, over: elapsed)
+                uploadRate = counterRate(from: last.sentBytes, to: counters.sentBytes, over: elapsed)
                 Self.append(downloadRate, to: &downloadHistory)
                 Self.append(uploadRate, to: &uploadHistory)
             }
-            if let base = sessionBaseline,
-               counters.receivedBytes >= base.receivedBytes, counters.sentBytes >= base.sentBytes {
+            if let base = sessionBaseline, let lastCounters,
+               counters.receivedBytes >= lastCounters.receivedBytes, counters.sentBytes >= lastCounters.sentBytes {
                 sessionDownloadBytes = Double(counters.receivedBytes - base.receivedBytes)
                 sessionUploadBytes = Double(counters.sentBytes - base.sentBytes)
             } else {
@@ -357,11 +366,12 @@ final class StatMonitor {
                 sessionDownloadBytes = 0
                 sessionUploadBytes = 0
             }
-            lastCounters = (name, counters, now)
+            lastCounters = counters
+            lastRateSampleAt = now
         } else {
             downloadRate = 0
             uploadRate = 0
-            lastCounters = nil
+            lastRateSampleAt = nil
             Self.append(0, to: &downloadHistory)
             Self.append(0, to: &uploadHistory)
         }
@@ -469,35 +479,18 @@ final class StatMonitor {
             return
         }
         guard let snapshot else { return }
-        applyDetail(round: round, volumes: snapshot.volumes, alertVolumes: snapshot.alertVolumes,
-                    totals: snapshot.totals, totalsAt: snapshot.totalsAt, blockers: snapshot.blockers,
-                    processes: snapshot.processes, sampler: snapshot.sampler)
-    }
-
-    private func applyDetail(
-        round: Int,
-        volumes: [VolumeInfo],
-        alertVolumes: [VolumeInfo],
-        totals: (read: UInt64, write: UInt64),
-        totalsAt now: Date,
-        blockers: [SleepBlocker],
-        processes: [ProcessUsage]?,
-        sampler: QuickProcessSampler?
-    ) {
-        // Pausing invalidates the round even if an OS call ignores cancellation.
-        guard round == detailRound else { return }
-        if let sampler { quickSampler = sampler }
+        if let sampler = snapshot.sampler { quickSampler = sampler }
         hasDetail = true
-        self.volumes = volumes
-        self.alertVolumes = alertVolumes
+        volumes = snapshot.volumes
+        alertVolumes = snapshot.alertVolumes
         if let lastIO {
-            let elapsed = max(now.timeIntervalSince(lastIO.at), 0.5)
-            readRate = counterRate(from: lastIO.read, to: totals.read, over: elapsed)
-            writeRate = counterRate(from: lastIO.write, to: totals.write, over: elapsed)
+            let elapsed = max(snapshot.totalsAt.timeIntervalSince(lastIO.at), 0.5)
+            readRate = counterRate(from: lastIO.read, to: snapshot.totals.read, over: elapsed)
+            writeRate = counterRate(from: lastIO.write, to: snapshot.totals.write, over: elapsed)
         }
-        lastIO = (totals.read, totals.write, now)
-        sleepBlockers = blockers
-        if let processes { self.processes = processes }
+        lastIO = (snapshot.totals.read, snapshot.totals.write, snapshot.totalsAt)
+        sleepBlockers = snapshot.blockers
+        if let processes = snapshot.processes { self.processes = processes }
     }
 
     /// Stops sampling while the displays sleep, so StatBar costs nothing overnight.
@@ -527,7 +520,7 @@ final class StatMonitor {
 
     private func resetSamplingBaselines() {
         lastIO = nil
-        lastCounters = nil
+        lastRateSampleAt = nil
         readRate = 0
         writeRate = 0
         downloadRate = 0

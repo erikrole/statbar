@@ -317,7 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// ImageRenderer may return a wide-gamut, 16-bit HDR image (the app icon is wide gamut),
     /// which viewers show washed out. Snapshots are layout and colour evidence, so flatten
     /// them to plain 8-bit sRGB.
-    private static func sRGB8(_ image: CGImage) -> CGImage? {
+    static func sRGB8(_ image: CGImage) -> CGImage? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: image.width, height: image.height,
                                       bitsPerComponent: 8, bytesPerRow: 0, space: space,

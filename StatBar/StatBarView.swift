@@ -658,16 +658,6 @@ private struct Card<Content: View, Accessory: View>: View {
     @ViewBuilder let content: Content
     @ViewBuilder let accessory: Accessory
 
-    init(title: String, value: String?, tone: Tone = .neutral, symbol: String? = nil,
-         @ViewBuilder content: () -> Content, @ViewBuilder accessory: () -> Accessory) {
-        self.title = title
-        self.value = value
-        self.tone = tone
-        self.symbol = symbol
-        self.content = content()
-        self.accessory = accessory()
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 8) {

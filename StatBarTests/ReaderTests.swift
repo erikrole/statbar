@@ -25,6 +25,21 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(CPUReader.loads(from: [], to: new), [])
     }
 
+    func testCPULoadAcrossIndividualCounterWraps() {
+        for busy: UInt32 in [0, 1, .max - 1, .max] {
+            for idle: UInt32 in [0, 1, .max - 1, .max] {
+                for work: UInt32 in [0, 1, 8] {
+                    for rest: UInt32 in [0, 1, 8] {
+                        let old = CPUReader.Ticks(busy: busy, total: busy &+ idle)
+                        let new = CPUReader.Ticks(busy: busy &+ work, total: (busy &+ work) &+ (idle &+ rest))
+                        let expected = work + rest == 0 ? 0 : Double(work) / Double(work + rest)
+                        XCTAssertEqual(CPUReader.loads(from: [old], to: [new]), [expected])
+                    }
+                }
+            }
+        }
+    }
+
     func testCPUResetDiscardsPreSleepBaseline() {
         var reader = CPUReader()
         XCTAssertTrue(reader.sample().isEmpty)
@@ -107,6 +122,26 @@ final class HardeningTests: XCTestCase {
 }
 
 final class QuickReaderTests: XCTestCase {
+    func testCPUTimeRequiresSameProcessLifetime() {
+        for ticks: UInt64 in [0, 1, 100, .max] {
+            let current = QuickProcessSampler.CPUTime(launch: 2, ticks: ticks)
+            for previousTicks: UInt64 in [0, 1, 100, .max] {
+                let reused = QuickProcessSampler.CPUTime(launch: 1, ticks: previousTicks)
+                XCTAssertEqual(current.percent(since: reused, over: 1), 0)
+                let same = QuickProcessSampler.CPUTime(launch: 2, ticks: previousTicks)
+                let expected = ticks >= previousTicks ? Double(ticks - previousTicks) * 100 : 0
+                XCTAssertEqual(current.percent(since: same, over: 1), expected)
+            }
+        }
+    }
+
+    func testFiniteProcessCPURemainsFiniteAfterGrouping() {
+        for count in 1...8 {
+            let rows = Array(repeating: "1 1e308 0 App", count: count).joined(separator: "\n")
+            XCTAssertEqual(ProcessReader.parse(rows).first?.cpu, count == 1 ? 1e308 : .greatestFiniteMagnitude)
+        }
+    }
+
     func testQuickVolumesIncludeStartupDisk() throws {
         let startup = try XCTUnwrap(DiskReader.quickVolumes().first { $0.id == "/" })
         XCTAssertGreaterThan(startup.total, 0)

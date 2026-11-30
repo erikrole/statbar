@@ -10,8 +10,8 @@ import IOKit
 /// Per-core load from `host_processor_info`, grouped into the chip's core types.
 struct CPUReader {
     struct Ticks: Equatable {
-        var busy: UInt64
-        var total: UInt64
+        var busy: UInt32
+        var total: UInt32
     }
 
     struct CoreGroup: Equatable, Sendable {
@@ -74,11 +74,14 @@ struct CPUReader {
         }
         return (0..<Int(count)).map { core in
             let base = core * Int(CPU_STATE_MAX)
-            let user = UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_USER)]))
-            let system = UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_SYSTEM)]))
-            let nice = UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_NICE)]))
-            let idle = UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_IDLE)]))
-            return Ticks(busy: user + system + nice, total: user + system + nice + idle)
+            let user = UInt32(bitPattern: info[base + Int(CPU_STATE_USER)])
+            let system = UInt32(bitPattern: info[base + Int(CPU_STATE_SYSTEM)])
+            let nice = UInt32(bitPattern: info[base + Int(CPU_STATE_NICE)])
+            let idle = UInt32(bitPattern: info[base + Int(CPU_STATE_IDLE)])
+            // Mach publishes 32-bit counters. Sum and subtract in the same ring
+            // so a wrap in any individual counter preserves the interval delta.
+            let busy = user &+ system &+ nice
+            return Ticks(busy: busy, total: busy &+ idle)
         }
     }
 }
@@ -443,7 +446,18 @@ struct ProcessUsage: Identifiable, Equatable, Sendable {
 /// (WindowServer, root daemons) aren't visible this way, which is fine for spotting
 /// runaway apps in the background; the popover still uses `ps` for the full list.
 struct QuickProcessSampler: Sendable {
-    private var previous: [pid_t: UInt64] = [:]
+    struct CPUTime {
+        let launch: UInt64
+        let ticks: UInt64
+
+        func percent(since previous: CPUTime?, over elapsed: UInt64) -> Double {
+            guard let previous, launch == previous.launch, ticks >= previous.ticks, elapsed > 0 else { return 0 }
+            return Double(ticks - previous.ticks) / Double(elapsed) * 100
+        }
+    }
+
+    private var previous: [pid_t: CPUTime] = [:]
+    private var namesByPath: [String: String] = [:]
     private var previousAt: UInt64 = 0
     /// CPU is the average since the previous call. The first call only records the baseline
     /// and returns nil: publishing it would list every app at 0% CPU until the next sample.
@@ -452,9 +466,11 @@ struct QuickProcessSampler: Sendable {
         let count = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
         let now = mach_absolute_time()
         let elapsedTicks = previousAt == 0 ? 0 : now - previousAt
-        var current: [pid_t: UInt64] = [:]
+        var current: [pid_t: CPUTime] = [:]
         var groups: [String: (cpu: Double, memory: UInt64, count: Int)] = [:]
 
+        var activeNames: [String: String] = [:]
+        var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         for pid in pids.prefix(max(0, count)) where pid > 0 {
             var info = rusage_info_v4()
             let status = withUnsafeMutablePointer(to: &info) {
@@ -463,26 +479,22 @@ struct QuickProcessSampler: Sendable {
             guard status == 0 else { continue }
             // rusage CPU times use the same units as mach_absolute_time (Mach ticks on
             // Apple silicon, nanoseconds on Intel), so their ratio needs no conversion.
-            let cpuTicks = info.ri_user_time + info.ri_system_time
-            current[pid] = cpuTicks
-            var cpu = 0.0
-            if elapsedTicks > 0, let before = previous[pid], cpuTicks >= before {
-                cpu = Double(cpuTicks - before) / Double(elapsedTicks) * 100
-            }
-            var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
-            let name: String
-            if proc_pidpath(pid, &path, UInt32(path.count)) > 0 {
-                let full = String(cCharacters: path)
-                name = ProcessReader.outermostAppName(full) ?? URL(filePath: full).lastPathComponent
-            } else {
-                continue
-            }
+            let cpuTime = CPUTime(launch: info.ri_proc_start_abstime, ticks: info.ri_user_time + info.ri_system_time)
+            current[pid] = cpuTime
+            guard elapsedTicks > 0 else { continue }
+            let cpu = cpuTime.percent(since: previous[pid], over: elapsedTicks)
+            guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { continue }
+            let full = String(cCharacters: path)
+            // Key by the observed path so exec and PID reuse immediately pick up the new name.
+            let name = namesByPath[full] ?? ProcessReader.outermostAppName(full) ?? URL(filePath: full).lastPathComponent
+            activeNames[full] = name
             var entry = groups[name] ?? (0, 0, 0)
             entry.cpu += cpu
             entry.memory += info.ri_phys_footprint
             entry.count += 1
             groups[name] = entry
         }
+        namesByPath = activeNames
         previous = current
         previousAt = now
         guard elapsedTicks > 0 else { return nil }
@@ -518,7 +530,7 @@ enum ProcessReader {
             let name = path(pid).flatMap(outermostAppName) ?? appName(String(parts[3]))
             let bytes = rssKB > UInt64.max / 1024 ? UInt64.max : rssKB * 1024
             var entry = groups[name] ?? (0, 0, 0)
-            entry.cpu += cpu
+            entry.cpu = min(Double.greatestFiniteMagnitude, entry.cpu + cpu)
             entry.memory = entry.memory > UInt64.max - bytes ? UInt64.max : entry.memory + bytes
             entry.count += 1
             groups[name] = entry
@@ -583,7 +595,8 @@ func sysctlString(_ name: String) -> String? {
 extension String {
     /// Decodes a NUL-terminated C character buffer.
     init(cCharacters buffer: [CChar]) {
-        let end = buffer.firstIndex(of: 0) ?? buffer.endIndex
-        self.init(decoding: buffer[..<end].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        self = buffer.withUnsafeBytes { bytes in
+            String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+        }
     }
 }

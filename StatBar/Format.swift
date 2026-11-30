@@ -26,7 +26,6 @@ enum Format {
     /// Memory totals for a summary line: "58.6 GB of 128 GB", not "58.63 GB".
     static func gigabytes(_ value: UInt64) -> String {
         let gb = Double(value) / 1_073_741_824
-        guard gb.isFinite else { return "–" }
         let digits = gb >= 100 || gb == gb.rounded() ? 0 : 1
         return gb.formatted(.number.precision(.fractionLength(digits))) + " GB"
     }
@@ -53,7 +52,7 @@ enum Format {
     }
 
     static func rate(_ bytesPerSecond: Double) -> String {
-        byteCount(clampedByteCount(bytesPerSecond), style: .file) + "/s"
+        transferred(bytesPerSecond) + "/s"
     }
 
     /// `ByteCountFormatter` spells zero as "Zero KB", which reads oddly next to numbers

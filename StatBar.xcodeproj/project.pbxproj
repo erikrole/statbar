@@ -12,6 +12,7 @@
 		18A215F52DA6E8A5DF9B1D8B /* FamilyHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B1791A8F65891797477FD60 /* FamilyHeader.swift */; };
 		2B5A1CE0ED8EDA1CF87968A4 /* AppUpdater in Frameworks */ = {isa = PBXBuildFile; productRef = BC2E422F09039B50705634BE /* AppUpdater */; };
 		5D3116E76D672D762C820308 /* InsightEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD164BA38F8694276F3E4E0B /* InsightEngine.swift */; };
+		71C86AEE34C4AB94A11EEEC8 /* HistoricalRegressionProperties.swift in Sources */ = {isa = PBXBuildFile; fileRef = 758514CA450D9BE20344294E /* HistoricalRegressionProperties.swift */; };
 		74219C8F83730C8C52B0EB41 /* LaunchAtLoginController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3536D3AA5C2FD4690B3A4E4 /* LaunchAtLoginController.swift */; };
 		915D476571055427782D1940 /* NetworkReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77CC8A2F74C8D968564CD4BB /* NetworkReader.swift */; };
 		9BA3F7F8E33D543DB83D440F /* StatMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9EE0ED2C79A45A848349176 /* StatMonitor.swift */; };
@@ -52,6 +53,7 @@
 		5DF23135E0E629EBA7E5DF18 /* StatBar.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StatBar.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		65EA4229047A48A266E83A38 /* StatBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatBarView.swift; sourceTree = "<group>"; };
 		7426C42209A6485335CF470A /* ReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderTests.swift; sourceTree = "<group>"; };
+		758514CA450D9BE20344294E /* HistoricalRegressionProperties.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoricalRegressionProperties.swift; sourceTree = "<group>"; };
 		77CC8A2F74C8D968564CD4BB /* NetworkReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkReader.swift; sourceTree = "<group>"; };
 		91754DC25FBB12DD5AE38CA8 /* Readers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Readers.swift; sourceTree = "<group>"; };
 		96215D9219298D1372039F74 /* MetricFormatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricFormatTests.swift; sourceTree = "<group>"; };
@@ -119,6 +121,7 @@
 			isa = PBXGroup;
 			children = (
 				1F5596CC500EA7DDB04029A8 /* AppLaunchTests.swift */,
+				758514CA450D9BE20344294E /* HistoricalRegressionProperties.swift */,
 				07996F611F57265DA8D21E73 /* InsightEngineTests.swift */,
 				96215D9219298D1372039F74 /* MetricFormatTests.swift */,
 				4EF49E87C9779A3B008107D6 /* PerformanceTests.swift */,
@@ -255,6 +258,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D06D6601EF48ED12048C3AA9 /* AppLaunchTests.swift in Sources */,
+				71C86AEE34C4AB94A11EEEC8 /* HistoricalRegressionProperties.swift in Sources */,
 				A9FF2EA63B203EFBEF47A391 /* InsightEngineTests.swift in Sources */,
 				FCF95E1B6814C062653E6FFC /* MetricFormatTests.swift in Sources */,
 				DFA5ACAE0D4690E010E62DB3 /* PerformanceTests.swift in Sources */,
