@@ -134,14 +134,10 @@ download, and verify the published ZIP digest and Sparkle signature.
 
 The current stable release is 1.0.4 (build 10). Its classic updater accepts
 `StatBar-<version>-arm64.zip` and validates the archive and app identity. The
-current Sparkle prototype still reports 1.0.4 (10), and its normal launch does
-not send the classic startup acknowledgement. The old updater can swap and
-launch a newer, matching ZIP, but its helper can retain the previous app and
-pending startup state without the acknowledgement, or roll back if the new app
-exits during the verification window.
+1.0.5 bridge (build 11) acknowledges classic startup after normal app startup
+and starts only Sparkle's update checks.
 
-1. Prepare the first Sparkle release with a higher marketing version and build
-   (for example, 1.0.5 and 11). Keep `StatBar.app`, `com.erole.StatBar`, the
+1. Prepare the 1.0.5 candidate at build 11. Keep `StatBar.app`, `com.erole.StatBar`, the
    Developer ID team, the arm64 ZIP filename pattern and checksum. Preserve the
    classic startup acknowledgement at normal startup after the app is ready,
    without starting the classic update scheduler. Keep that compatibility for

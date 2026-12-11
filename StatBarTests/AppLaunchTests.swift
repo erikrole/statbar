@@ -1,3 +1,4 @@
+import Darwin
 import XCTest
 @testable import StatBar
 
@@ -60,5 +61,59 @@ final class AppLaunchTests: XCTestCase {
     func testLaunchAtLoginAutoRegistrationRequiresInstalledApplicationsPath() {
         XCTAssertTrue(LaunchAtLoginPolicy.isInstalledInApplications(bundleURL: URL(filePath: "/Applications/StatBar.app")))
         XCTAssertFalse(LaunchAtLoginPolicy.isInstalledInApplications(bundleURL: URL(filePath: "/Users/role/Code/StatBar/build/run/Build/Products/Debug/StatBar.app")))
+    }
+
+    @MainActor
+    func testClassicUpgradeAcknowledgesOnlyMatchingVersionWhileHelperHoldsLock() throws {
+        try withClassicUpgradeFixture { app, backup, pending, ready, token, defaults in
+            let lock = app.deletingLastPathComponent().appending(path: ".StatBar.app.updater-lock")
+            let fd = open(lock.path, O_CREAT | O_RDWR, 0o600)
+            guard fd >= 0 else { return XCTFail("Could not open classic updater lock") }
+            defer { close(fd) }
+            XCTAssertEqual(flock(fd, LOCK_EX | LOCK_NB), 0)
+
+            AppUpdate.finishClassicUpgrade(at: app, version: "1.0.4", defaults: defaults)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: ready.path))
+
+            AppUpdate.finishClassicUpgrade(at: app, version: "1.0.5", defaults: defaults)
+            XCTAssertEqual(try String(contentsOf: ready, encoding: .utf8), token)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: backup.path))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: pending.path))
+        }
+    }
+
+    @MainActor
+    func testClassicInstallOnQuitCleansUpOnNextLaunch() throws {
+        try withClassicUpgradeFixture { app, backup, pending, ready, _, defaults in
+            AppUpdate.finishClassicUpgrade(at: app, version: "1.0.5", defaults: defaults)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: app.path))
+            for artifact in [backup, pending, ready] {
+                XCTAssertFalse(FileManager.default.fileExists(atPath: artifact.path), artifact.lastPathComponent)
+            }
+        }
+    }
+
+    @MainActor
+    private func withClassicUpgradeFixture(
+        _ test: (URL, URL, URL, URL, String, UserDefaults) throws -> Void
+    ) throws {
+        let fm = FileManager.default
+        let suite = "StatBarTests.ClassicUpgrade.\(UUID())"
+        let root = fm.temporaryDirectory.appending(path: suite)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let app = root.appending(path: "StatBar.app")
+        let backup = root.appending(path: ".StatBar.app.backup")
+        let pending = root.appending(path: ".StatBar.app.updater-startup")
+        let ready = root.appending(path: ".StatBar.app.updater-ready")
+        for bundle in [app, backup] {
+            try fm.createDirectory(at: bundle, withIntermediateDirectories: false)
+        }
+        let token = UUID().uuidString
+        try JSONEncoder().encode(["token": token, "version": "1.0.5"]).write(to: pending)
+        try test(app, backup, pending, ready, token, defaults)
     }
 }

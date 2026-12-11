@@ -1,13 +1,11 @@
 import AppKit
+import AppUpdater
 import AppUpdaterSparkle
 
-/// One updater for the lifetime of the host.
 @MainActor
 enum AppUpdate {
     static var busyReason: @MainActor @Sendable () -> String? = { nil }
-    /// Prototype: Sparkle underneath. A downloaded update installs when Monitor quits; until then a dot marks the
-    /// menu bar icon and a row (a card after three days) sits under the popover header. The feed and public key
-    /// come from Info.plist.
+    /// A downloaded update installs when Monitor quits. The feed and public key come from Info.plist.
     static let updater = SparkleUpdater(.init(
         busyReason: { busyReason() },
         autoInstall: { UserDefaults.standard.object(forKey: autoUpdateKey) as? Bool ?? true },
@@ -30,8 +28,22 @@ enum AppUpdate {
         #if !DEBUG
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
               NSClassFromString("XCTestCase") == nil else { return }
+        let bundle = Bundle.main
+        if let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+            finishClassicUpgrade(at: bundle.bundleURL, version: version, defaults: .standard)
+        }
         updater.checkOnLaunch()
         #endif
+    }
+
+    /// Classic releases may upgrade directly to any later Sparkle build. Their
+    /// helper waits for the startup receipt before discarding the previous app.
+    static func finishClassicUpgrade(at appURL: URL, version: String, defaults: UserDefaults) {
+        guard AppUpdater.hasUnconfirmedUpdate(at: appURL) else { return }
+        let classic = AppUpdater(.init(repository: "erikrole/StatBar", assetName: "StatBar.zip",
+                                       appURL: appURL, currentVersion: version, postUpdate: .quiet),
+                                 defaults: defaults)
+        classic.markStartupReady()
     }
 
     static func checkNow() { updater.checkNow() }
