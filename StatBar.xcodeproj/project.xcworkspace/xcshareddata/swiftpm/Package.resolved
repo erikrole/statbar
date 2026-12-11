@@ -6,7 +6,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/erikrole/app-updater.git",
       "state" : {
-        "revision" : "2c2d5d41d2555577419b6e314b3b176719d5ae08"
+        "revision" : "c74432aaaf4cda60d541ff45968ae3e3db1f975b"
       }
     },
     {

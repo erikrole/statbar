@@ -1,7 +1,5 @@
 import AppKit
 import SwiftUI
-import AppUpdater
-import AppUpdaterSparkle
 
 struct StatBarView: View {
     /// The popover's fixed size, shared with the app delegate.
@@ -14,6 +12,7 @@ struct StatBarView: View {
     @AppStorage("showCoreDetails") private var showCoreDetails = false
     @AppStorage("showMemoryDetails") private var showMemoryDetails = false
     @AppStorage(AppUpdate.autoUpdateKey) private var autoUpdate = true
+    @AppStorage(AppUpdate.installOnQuitKey) private var installOnQuit = false
     @AppStorage("showPowerDetails") private var showPowerDetails = false
     @AppStorage("showNetworkDetails") private var showNetworkDetails = false
     @AppStorage("showRecentEvents") private var showRecentEvents = false
@@ -54,12 +53,6 @@ struct StatBarView: View {
                          statusColor: headerStatus.color)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-            if !isSnapshot {
-                // Empty unless an update is ready (or a manual check is running); ImageRenderer can't draw its buttons.
-                UpdateBanner(prompt: AppUpdate.updater.prompt)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, AppUpdate.updater.prompt.phase == .none ? 0 : 10)
-            }
             if !monitor.insights.isEmpty || !monitor.recentEvents.isEmpty {
                 nowCard.transition(.opacity)
             }
@@ -546,8 +539,9 @@ struct StatBarView: View {
                     NSPasteboard.general.setString(monitor.reportText, forType: .string)
                 }
                 Divider()
-                Toggle("Download updates automatically", isOn: $autoUpdate)
-                Button(AppUpdate.updater.menuTitle ?? "Check for Updates…") { AppUpdate.updater.performMenuAction() }
+                Toggle("Show updates automatically", isOn: $autoUpdate)
+                Toggle("Install updates on quit", isOn: $installOnQuit)
+                Button("Check for Updates…") { AppUpdate.checkNow() }
                 Divider()
                 Text("Monitor \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
                 Button("Quit Monitor") { NSApp.terminate(nil) }

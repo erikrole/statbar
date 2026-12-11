@@ -6,7 +6,7 @@ options:
 packages:
   AppUpdater:
     url: https://github.com/erikrole/app-updater.git
-    revision: 2c2d5d41d2555577419b6e314b3b176719d5ae08
+    revision: c74432aaaf4cda60d541ff45968ae3e3db1f975b
 settings:
   base:
     SWIFT_VERSION: 6.0
@@ -26,8 +26,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.erole.StatBar
         PRODUCT_NAME: StatBar
-        MARKETING_VERSION: "1.0.5"
-        CURRENT_PROJECT_VERSION: "11"
+        MARKETING_VERSION: "1.0.6"
+        CURRENT_PROJECT_VERSION: "12"
         ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: StatBar/Info.plist

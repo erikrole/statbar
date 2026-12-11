@@ -175,11 +175,7 @@ Monitor is released under the MIT License.
 
 ## App updates
 
-Monitor uses `AppUpdaterSparkle` at AppUpdater revision `2c2d5d4` with Sparkle
-2.10.1. Normal Release launches check the GitHub Release appcast automatically.
-Tests and diagnostic launches skip automatic checks. Use **Check for Updates…**
-in the popover Settings menu. With **Update automatically** enabled, a ready
-update installs when Monitor quits.
+Monitor shows release notes and installation controls in Sparkle’s native update window. Normal Release launches check the GitHub appcast automatically. Use **Check for Updates…** in the popover Settings menu. Installing an offered update on ordinary quit is optional.
 
 The Sparkle private key lives in the login Keychain as **Private key for signing
 Sparkle updates** (account `ed25519`). Its mode-600 backup is
