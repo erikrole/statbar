@@ -5,7 +5,8 @@ options:
     macOS: "27.0"
 packages:
   AppUpdater:
-    path: ../app-updater-sparkle
+    url: https://github.com/erikrole/app-updater.git
+    revision: 2c2d5d41d2555577419b6e314b3b176719d5ae08
 settings:
   base:
     SWIFT_VERSION: 6.0

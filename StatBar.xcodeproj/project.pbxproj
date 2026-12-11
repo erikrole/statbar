@@ -59,7 +59,6 @@
 		96215D9219298D1372039F74 /* MetricFormatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricFormatTests.swift; sourceTree = "<group>"; };
 		BCA8C85862AA7E6D9249279F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D56DD7296A879A20894900B9 /* StatBar.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = StatBar.icon; sourceTree = "<group>"; };
-		D66663352FDA20FFB08F6782 /* app-updater-sparkle */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "app-updater-sparkle"; path = "../app-updater-sparkle"; sourceTree = SOURCE_ROOT; };
 		DCDBCAF9E511FD19823F99F9 /* AppUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdate.swift; sourceTree = "<group>"; };
 		E9EE0ED2C79A45A848349176 /* StatMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatMonitor.swift; sourceTree = "<group>"; };
 		EEEED98D4F3CD67BBBB9F5B1 /* StatBarTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StatBarTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -112,7 +111,6 @@
 			isa = PBXGroup;
 			children = (
 				B292146F22DDE051B8B87982 /* brand */,
-				9BE9655140329193CDB6A20B /* Packages */,
 				2C2E54FFF23F21B078AF102F /* StatBar */,
 				8F4D11B85B46084E3CBCEFB6 /* StatBarTests */,
 				24123809BCA1C81F8F44B66E /* Products */,
@@ -131,14 +129,6 @@
 				550338DD53302FA605A1AC19 /* StatMonitorTests.swift */,
 			);
 			path = StatBarTests;
-			sourceTree = "<group>";
-		};
-		9BE9655140329193CDB6A20B /* Packages */ = {
-			isa = PBXGroup;
-			children = (
-				D66663352FDA20FFB08F6782 /* app-updater-sparkle */,
-			);
-			name = Packages;
 			sourceTree = "<group>";
 		};
 		B292146F22DDE051B8B87982 /* brand */ = {
@@ -219,7 +209,7 @@
 			mainGroup = 435B2999948BE7C52494CF16;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				F4BB66BE40F632AF151F965E /* XCLocalSwiftPackageReference "../app-updater-sparkle" */,
+				5BB3C3B253E6E35A9AC0BAA7 /* XCRemoteSwiftPackageReference "app-updater" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 24123809BCA1C81F8F44B66E /* Products */;
@@ -533,16 +523,21 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCLocalSwiftPackageReference section */
-		F4BB66BE40F632AF151F965E /* XCLocalSwiftPackageReference "../app-updater-sparkle" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = "../app-updater-sparkle";
+/* Begin XCRemoteSwiftPackageReference section */
+		5BB3C3B253E6E35A9AC0BAA7 /* XCRemoteSwiftPackageReference "app-updater" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/erikrole/app-updater.git";
+			requirement = {
+				kind = revision;
+				revision = 2c2d5d41d2555577419b6e314b3b176719d5ae08;
+			};
 		};
-/* End XCLocalSwiftPackageReference section */
+/* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		2CA7DD4A73D17FEEB81D5B9A /* AppUpdaterSparkle */ = {
 			isa = XCSwiftPackageProductDependency;
+			package = 5BB3C3B253E6E35A9AC0BAA7 /* XCRemoteSwiftPackageReference "app-updater" */;
 			productName = AppUpdaterSparkle;
 		};
 /* End XCSwiftPackageProductDependency section */

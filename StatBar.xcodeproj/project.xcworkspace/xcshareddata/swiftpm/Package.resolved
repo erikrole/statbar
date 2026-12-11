@@ -1,6 +1,14 @@
 {
-  "originHash" : "03f073969e30f76273fa454cb5544b4b9373d442f9f4dfa798a26786649a5b86",
+  "originHash" : "40fce672788d4de99d03d146dcb65e09b30f5f3a913b3c0367f97fe5f87a37d8",
   "pins" : [
+    {
+      "identity" : "app-updater",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/erikrole/app-updater.git",
+      "state" : {
+        "revision" : "2c2d5d41d2555577419b6e314b3b176719d5ae08"
+      }
+    },
     {
       "identity" : "sparkle",
       "kind" : "remoteSourceControl",
