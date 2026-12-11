@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import AppUpdater
 import AppUpdaterSparkle
 
 /// AppKit entry point. A SwiftUI `App` scene kept a render loop alive with no window,
