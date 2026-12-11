@@ -101,10 +101,9 @@ in the menu bar. Requires Apple Silicon and macOS 27 or later.
 The release is Developer ID-signed and notarized, with its ticket stapled. A
 SHA-256 checksum file is attached to the release alongside the ZIP.
 
-**[Monitor 1.0.5 (build 11)](https://github.com/erikrole/statbar/releases/tag/v1.0.5)**
-is the current public release. The classic updater in 1.0.4 installs this build,
-which uses Sparkle for future updates. See the
-[release record](docs/releasing.md#monitor-105-build-11) for verification.
+**[Monitor 1.0.6 (build 12)](https://github.com/erikrole/statbar/releases/tag/v1.0.6)**
+uses Sparkle’s native update window. See the
+[release record](docs/releasing.md#monitor-106-build-12) for the live upgrade check.
 
 ## Build and run
 

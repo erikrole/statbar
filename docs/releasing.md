@@ -164,6 +164,10 @@ own signed artifacts and installed helpers.
 Do not commit certificates, private keys, provisioning assets, or notarization
 credentials.
 
+## Monitor 1.0.6 (build 12)
+
+[Monitor 1.0.6](https://github.com/erikrole/statbar/releases/tag/v1.0.6) shipped from `b8d88796e8c6e8f973e86672c834592ab3bf0555`. The full Debug suite passed 87 tests, including classic acknowledgement and cleanup. Apple accepted notarization `5c18c82a-9f82-4e06-be3b-3c3ec3db5919`. The installed public 1.0.5 downloaded and restarted into the exact build 12 through Sparkle. Gatekeeper accepted the installed app. Its native Check for Updates window confirmed 1.0.6 against the public appcast.
+
 ## Monitor 1.0.5 (build 11)
 
 [Monitor 1.0.5](https://github.com/erikrole/statbar/releases/tag/v1.0.5) ships from
