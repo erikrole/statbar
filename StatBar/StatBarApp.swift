@@ -1,5 +1,7 @@
 import AppKit
 import SwiftUI
+import AppUpdater
+import AppUpdaterSparkle
 
 /// AppKit entry point. A SwiftUI `App` scene kept a render loop alive with no window,
 /// which showed up as WindowServer time while StatBar itself looked idle.
@@ -116,7 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         button.imageHugsTitle = true
         button.font = font
         statusItem = item
-        AppUpdate.updater.hostView = item.button
+        AppUpdate.updater.onPromptChange = { [weak self] in self?.updateStatusItemIfNeeded() }
         updateStatusItemIfNeeded()
     }
 
@@ -223,23 +225,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// The button is left alone when the visible reading has not changed.
     private func updateStatusItemIfNeeded() {
         guard let button = statusItem?.button else { return }
-        let presentation = monitor.menuBarPresentation
+        var presentation = monitor.menuBarPresentation
+        presentation.updateBadge = AppUpdate.updater.prompt.needsAttention
         applyStatusItemLength(for: presentation.reading)
         guard presentation != appliedPresentation else { return }
         let imageChanged = appliedPresentation?.attention != presentation.attention
             || appliedPresentation?.reading != presentation.reading
+            || appliedPresentation?.updateBadge != presentation.updateBadge
         appliedPresentation = presentation
         if button.title != presentation.title {
             button.title = presentation.title
         }
         if imageChanged {
-            button.image = statusImage(for: presentation.attention, reading: presentation.reading)
+            button.image = statusImage(for: presentation.attention, reading: presentation.reading,
+                                       updateBadge: presentation.updateBadge)
         }
-        let summary = monitor.accessibilitySummary
+        var summary = monitor.accessibilitySummary
+        if presentation.updateBadge { summary += ". Update ready" }
         if button.toolTip != summary {
             button.toolTip = summary
             button.setAccessibilityLabel(summary)
         }
+    }
+
+    /// The status image, with a small accent dot while an update waits.
+    private func statusImage(for attention: MenuBarAttention, reading: MenuBarReading, updateBadge: Bool) -> NSImage? {
+        guard updateBadge else { return statusImage(for: attention, reading: reading) }
+        let key = attention.symbolName(for: reading) + "+update"
+        if let cached = statusImages[key] { return cached }
+        let image = statusImage(for: attention, reading: reading)?.withUpdateBadge()
+        if let image { statusImages[key] = image }
+        return image
     }
 
     private func statusImage(for attention: MenuBarAttention, reading: MenuBarReading) -> NSImage? {

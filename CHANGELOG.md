@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.5
+
+- Monitor uses Sparkle for updates. A dot in the menu bar and a row in the popover show when an update is ready.
+- With automatic updates enabled, ready updates can install when Monitor quits.
+
 ## 1.0.4
 
 - Monitor spends less time sampling background processes, especially on the first reading after launch or wake.

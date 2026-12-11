@@ -719,6 +719,8 @@ struct MenuBarPresentation: Equatable {
     /// Changes when the tooltip's figures change but the title doesn't show them.
     /// Only the tooltip is refreshed then; the title and image stay untouched.
     var tooltipKey: Int?
+    /// Set by the app delegate: an update waits, so the icon carries a dot.
+    var updateBadge = false
 
     static func make(cpu: Double, memory: Double? = nil, reading: MenuBarReading = .cpu,
                      attention: Insight.Severity?, topInsightID: String? = nil) -> MenuBarPresentation {

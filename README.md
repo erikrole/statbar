@@ -9,8 +9,8 @@ for the changed surfaces, native checks and release boundaries.
 
 The display name is **Monitor**. The `StatBar` repository, Xcode target, bundle ID,
 app filename and update assets retain their existing identities for compatibility.
-The renamed build was installed locally on October 28, 2026. A renamed public
-release has not been published. See [installation checks](docs/verification-2026-10-28-naming.md).
+The first renamed build was installed locally on October 28, 2026. See
+[installation checks](docs/verification-2026-10-28-naming.md).
 
 Monitor is a native macOS menu bar utility for the system stats that matter on a
 personal M5 Max MacBook Pro used for video and motion work. It is a lean,
@@ -94,17 +94,16 @@ heat and the app list remain available by expanding or scrolling.
 
 ## Install
 
-Download [the latest published release (still named StatBar)](https://github.com/erikrole/StatBar/releases/latest),
+Download [the latest published release](https://github.com/erikrole/StatBar/releases/latest),
 expand the ZIP, move `StatBar.app` into Applications, and open it. The app appears
 in the menu bar. Requires Apple Silicon and macOS 27 or later.
 
 The release is Developer ID-signed and notarized, with its ticket stapled. A
 SHA-256 checksum file is attached to the release alongside the ZIP.
 
-**[StatBar 1.0.0 (build 5)](https://github.com/erikrole/StatBar/releases/tag/v1.0.0)**
-was published October 27, 2026, signed, notarized and stapled. See the
-[1.0 readiness record](docs/1.0-readiness.md) for validation and remaining acceptance
-checks. The release tag points to source `987aba0f0821f4e11adea5e8bbe30503eac42ad1`.
+**[Monitor 1.0.4 (build 10)](https://github.com/erikrole/statbar/releases/tag/v1.0.4)**
+is the current public release. It uses the classic AppUpdater. See the
+[release record](docs/releasing.md#monitor-104-build-10) for verification.
 
 ## Build and run
 
@@ -175,15 +174,18 @@ Monitor is released under the MIT License.
 
 ## App updates
 
-AppUpdater checks [erikrole/StatBar](https://github.com/erikrole/StatBar/releases) for signed ZIP releases. Normal Release launches check automatically; tests and helper/command launches skip automatic checks. Use **Check for Updates…** in the popover Settings menu.
+This branch uses `AppUpdaterSparkle` at AppUpdater revision `2c2d5d4` with Sparkle
+2.10.1. Normal Release launches check the GitHub Release appcast automatically.
+Tests and diagnostic launches skip automatic checks. Use **Check for Updates…**
+in the popover Settings menu. With **Update automatically** enabled, a ready
+update installs when Monitor quits.
 
-Stable updates install automatically at launch by default. Turn this off with
-**Settings → Update automatically**. Failed automatic installation stops retrying
-after two attempts. The Settings menu also shows the installed version and build.
+The Sparkle private key lives in the login Keychain as **Private key for signing
+Sparkle updates** (account `ed25519`). Its mode-600 backup is
+`~/Code Support/Certificates/sparkle-eddsa-private-key`. Restore it on a new
+release Mac with `generate_keys -f` and compare `generate_keys -p` with the built
+app's public key. Losing both copies strands installed Sparkle builds on the
+current signed-ZIP update path.
 
-`project.yml` pins the public [AppUpdater](https://github.com/erikrole/app-updater) package to `e40e410da1362a5fd4b88f5b479b34af9c530d5b`; rerun XcodeGen after changing the pin. Keep package resolution checked in. App and package targets require **macOS 27**. The host retains its save and busy checks during updater relaunch; no forced-exit fallback is configured.
-
-See [releasing](docs/releasing.md) for the signed ZIP workflow and recorded release
-evidence. GitHub publication is a separate step from preparing the local artifact.
-
-Monitor uses the shared updater schedule and its verified stable feed. Install on Quit is optional.
+The [release workflow](docs/releasing.md) covers key preflight, local signing,
+GitHub draft upload, and the bridge from 1.0.4.

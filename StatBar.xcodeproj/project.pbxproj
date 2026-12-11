@@ -10,7 +10,7 @@
 		02D7AA1E5958080EAB4E1963 /* Readers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91754DC25FBB12DD5AE38CA8 /* Readers.swift */; };
 		04B95603BCD1730B8CDEBC4D /* AppLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ADFFB7F990952C3AF4E864E /* AppLaunch.swift */; };
 		18A215F52DA6E8A5DF9B1D8B /* FamilyHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B1791A8F65891797477FD60 /* FamilyHeader.swift */; };
-		2B5A1CE0ED8EDA1CF87968A4 /* AppUpdater in Frameworks */ = {isa = PBXBuildFile; productRef = BC2E422F09039B50705634BE /* AppUpdater */; };
+		2B5A1CE0ED8EDA1CF87968A4 /* AppUpdaterSparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 2CA7DD4A73D17FEEB81D5B9A /* AppUpdaterSparkle */; };
 		5D3116E76D672D762C820308 /* InsightEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD164BA38F8694276F3E4E0B /* InsightEngine.swift */; };
 		71C86AEE34C4AB94A11EEEC8 /* HistoricalRegressionProperties.swift in Sources */ = {isa = PBXBuildFile; fileRef = 758514CA450D9BE20344294E /* HistoricalRegressionProperties.swift */; };
 		74219C8F83730C8C52B0EB41 /* LaunchAtLoginController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3536D3AA5C2FD4690B3A4E4 /* LaunchAtLoginController.swift */; };
@@ -71,7 +71,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				2B5A1CE0ED8EDA1CF87968A4 /* AppUpdater in Frameworks */,
+				2B5A1CE0ED8EDA1CF87968A4 /* AppUpdaterSparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -157,7 +157,7 @@
 			);
 			name = StatBar;
 			packageProductDependencies = (
-				BC2E422F09039B50705634BE /* AppUpdater */,
+				2CA7DD4A73D17FEEB81D5B9A /* AppUpdaterSparkle */,
 			);
 			productName = StatBar;
 			productReference = 5DF23135E0E629EBA7E5DF18 /* StatBar.app */;
@@ -286,7 +286,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_TEAM = T26T3G8C7Q;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -295,10 +295,12 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.erole.StatBar;
 				PRODUCT_NAME = StatBar;
 				SDKROOT = macosx;
+				SPARKLE_FEED_URL = "https://github.com/erikrole/StatBar/releases/latest/download/appcast.xml";
+				SPARKLE_PUBLIC_ED_KEY = "xqTo8RqqqsmWiULqu+mFk/D0Tbi4Vy51ff68KMTF63E=";
 			};
 			name = Release;
 		};
@@ -407,7 +409,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_TEAM = T26T3G8C7Q;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -416,10 +418,12 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.erole.StatBar;
 				PRODUCT_NAME = StatBar;
 				SDKROOT = macosx;
+				SPARKLE_FEED_URL = "https://github.com/erikrole/StatBar/releases/latest/download/appcast.xml";
+				SPARKLE_PUBLIC_ED_KEY = "xqTo8RqqqsmWiULqu+mFk/D0Tbi4Vy51ff68KMTF63E=";
 			};
 			name = Debug;
 		};
@@ -525,16 +529,16 @@
 			repositoryURL = "https://github.com/erikrole/app-updater.git";
 			requirement = {
 				kind = revision;
-				revision = e40e410da1362a5fd4b88f5b479b34af9c530d5b;
+				revision = 2c2d5d41d2555577419b6e314b3b176719d5ae08;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		BC2E422F09039B50705634BE /* AppUpdater */ = {
+		2CA7DD4A73D17FEEB81D5B9A /* AppUpdaterSparkle */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 5BB3C3B253E6E35A9AC0BAA7 /* XCRemoteSwiftPackageReference "app-updater" */;
-			productName = AppUpdater;
+			productName = AppUpdaterSparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

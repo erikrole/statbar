@@ -34,6 +34,14 @@ unverified. This candidate is not yet the notarized public download.
 
 ## Notarized release
 
+Set `RELEASE_NOTES_FILE` to the path of a UTF-8 Markdown file. Put the most
+important changes first as `- ` bullets. Monitor shows up to three highlights
+from the appcast's inline notes, and the GitHub draft uses the same text.
+
+```sh
+export RELEASE_NOTES_FILE=/path/to/release-notes.md
+```
+
 Use a keychain profile created for `notarytool`:
 
 ```sh
@@ -75,29 +83,83 @@ The script generates a Release archive, exports Developer ID-signed
 verifies a fresh extraction with codesign, stapler and Gatekeeper, and writes:
 
 ```text
-.release/1.0.0-<source-sha>-notarized/StatBar-1.0.0-arm64.zip
-.release/1.0.0-<source-sha>-notarized/StatBar-1.0.0-arm64.zip.sha256
-.release/1.0.0-<source-sha>-notarized/release-manifest.json
+StatBar-<version>-arm64.zip
+StatBar-<version>-arm64.zip.sha256
+release-manifest.json
+appcast.xml
 ```
 
 The manifest records the exact committed source, version/build, architecture,
 minimum macOS, signing team, accepted notarization submission and final ZIP digest.
-The raw Apple response is retained as `notarization.json`. Packaging does not
-publish a release or replace the installed app. The current preparation status is
-in [1.0 readiness](1.0-readiness.md).
+The raw Apple response is retained as `notarization.json`. The appcast contains
+the EdDSA signature, byte length, GitHub download URL for `v<version>`, and both
+the build number and marketing version. The script checks the embedded public
+key before uploading to Apple and checks it again against the extracted ZIP
+before signing the final bytes.
+
+## Sparkle key and recovery
+
+The Sparkle 2.10.1 tools resolve under
+`build/release-packages/artifacts/sparkle/Sparkle/bin`. The login Keychain holds
+**Private key for signing Sparkle updates** for account `ed25519`. Run
+`generate_keys -p` to read the public key. Reuse the existing key and keep the
+private export at `~/Code Support/Certificates/sparkle-eddsa-private-key` with
+mode 600. Keep a protected recovery copy. On a replacement Mac, check `-p`
+first and use `generate_keys -f "$HOME/Code Support/Certificates/sparkle-eddsa-private-key"`
+to restore an absent key. Confirm the restored key with:
+
+```sh
+./scripts/release-macos.sh --preflight /path/to/StatBar.app
+```
+
+This compares the built public key with the Keychain without Apple or GitHub
+credentials. Losing both copies strands every Sparkle installation on the
+current signed-ZIP update path. Follow the [Sparkle key rotation guidance](https://sparkle-project.org/documentation/#rotating-signing-keys)
+if a separate recovery release is needed. Keep the private key out of Git and logs.
 
 ## GitHub release
 
-No GitHub Actions release workflow is currently checked in. Pushing a tag alone
-does not build or publish a release. GitHub publication is a separate step after
-the local app is signed, notarized, stapled and verified; attach the final ZIP
-and its checksum, and tag the exact source commit recorded in the release manifest.
+Use an annotated `v<version>` tag for the exact source commit in the manifest.
+With separate authorization to upload to GitHub, add `--upload-draft` to
+`--notarize` to upload all four artifacts and release notes in an unpublished
+draft. This option requires the annotated tag to already be on GitHub at the
+build commit. If using artifacts prepared locally, attach those same four files
+to a draft for that tag. Verify the assets before publishing it as the latest
+stable release. `SUFeedURL` resolves through GitHub's latest stable release, so
+every release promoted to latest must already include its `appcast.xml`.
+After publication, check that the latest appcast and its tagged enclosure
+download, and verify the published ZIP digest and Sparkle signature.
 
-Before publishing, run AppUpdater's `swift run ReleaseCheck PREVIOUS.app ARCHIVE VERSION SHA256`
-using the extracted previous public app and the final notarized ZIP. After publication, run
-`scripts/verify-published-release.sh erikrole/StatBar TAG ARCHIVE` from the AppUpdater checkout.
-Use `scripts/update-stable-feed.py` with the public release JSON, archive, and packaged macOS minimum
-to refresh `feeds/statbar.json` in the `erikrole/releases` repository.
+## Bridge from classic AppUpdater
+
+The current stable release is 1.0.4 (build 10). Its classic updater accepts
+`StatBar-<version>-arm64.zip` and validates the archive and app identity. The
+1.0.5 bridge (build 11) acknowledges classic startup after normal app startup
+and starts only Sparkle's update checks.
+
+1. Prepare the 1.0.5 candidate at build 11. Keep `StatBar.app`, `com.erole.StatBar`, the
+   Developer ID team, the arm64 ZIP filename pattern and checksum. Preserve the
+   classic startup acknowledgement at normal startup after the app is ready,
+   without starting the classic update scheduler. Keep that compatibility for
+   later releases that classic clients may reach directly.
+2. Run the classic AppUpdater `swift run ReleaseCheck PREVIOUS.app ARCHIVE VERSION SHA256`
+   at the revision used by the public app, against the extracted public app and
+   the notarized candidate. Exercise the classic relaunch helper and the next
+   launch after install-on-quit using temporary copies. Confirm startup clears
+   the pending state and backup in both cases. Exercise interrupted cleanup,
+   checksum rejection, and rollback. Test a subsequent higher build via Sparkle
+   from a test feed.
+3. Publish the verified ZIP, checksum, manifest and appcast in the same stable
+   release. Verify the ZIP with AppUpdater's `verify-published-release.sh`, then
+   refresh `erikrole/releases`'s `feeds/statbar.json` with `update-stable-feed.py`
+   so classic automatic checks can select the release. The same ZIP also serves
+   users who install manually.
+
+For each migrating app, repeat these checks against that app's public build,
+classic updater pin, archive format, and stable feed. Preserve its existing
+distribution identity and quit guards. A signed Monitor ZIP validates the Monitor
+path. Hosts that ship DMGs or embed widgets and extensions need checks of their
+own signed artifacts and installed helpers.
 
 Do not commit certificates, private keys, provisioning assets, or notarization
 credentials.
