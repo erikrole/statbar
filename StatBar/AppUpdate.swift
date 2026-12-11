@@ -5,7 +5,8 @@ import AppUpdaterSparkle
 @MainActor
 enum AppUpdate {
     static var busyReason: @MainActor @Sendable () -> String? = { nil }
-    /// Prototype: Sparkle underneath, the same pill on top. The feed and public key come from Info.plist.
+    /// Prototype: Sparkle underneath, the same pill on top. A downloaded update installs when Monitor quits.
+    /// The feed and public key come from Info.plist.
     static let updater = SparkleUpdater(.init(
         busyReason: { busyReason() },
         autoInstall: { UserDefaults.standard.object(forKey: autoUpdateKey) as? Bool ?? true }
@@ -13,7 +14,6 @@ enum AppUpdate {
 
     /// The Settings switch; on unless turned off.
     nonisolated static let autoUpdateKey = "autoUpdate"
-    nonisolated static let installOnQuitKey = "installUpdatesOnQuit"
 
     static var isPreparing: Bool { updater.isInstalling && !updater.isAwaitingRelaunch }
 

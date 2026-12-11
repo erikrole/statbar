@@ -12,7 +12,6 @@ struct StatBarView: View {
     @AppStorage("showCoreDetails") private var showCoreDetails = false
     @AppStorage("showMemoryDetails") private var showMemoryDetails = false
     @AppStorage(AppUpdate.autoUpdateKey) private var autoUpdate = true
-    @AppStorage(AppUpdate.installOnQuitKey) private var installOnQuit = false
     @AppStorage("showPowerDetails") private var showPowerDetails = false
     @AppStorage("showNetworkDetails") private var showNetworkDetails = false
     @AppStorage("showRecentEvents") private var showRecentEvents = false
@@ -540,7 +539,6 @@ struct StatBarView: View {
                 }
                 Divider()
                 Toggle("Download updates automatically", isOn: $autoUpdate)
-                Toggle("Install updates on quit", isOn: $installOnQuit)
                 Button(AppUpdate.updater.menuTitle ?? "Check for Updates…") { AppUpdate.updater.performMenuAction() }
                 Divider()
                 Text("Monitor \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
