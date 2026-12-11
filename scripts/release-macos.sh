@@ -7,10 +7,15 @@ cd "$ROOT_DIR"
 PROJECT="StatBar.xcodeproj"
 SCHEME="StatBar"
 CONFIGURATION="Release"
+REPOSITORY="erikrole/StatBar"
+PACKAGES_PATH="$ROOT_DIR/build/release-packages"
+SPARKLE_BIN="$PACKAGES_PATH/artifacts/sparkle/Sparkle/bin"
 MODE="${1:---stage}"
-case "$MODE" in
-    --stage|--notarize) ;;
-    *) echo "usage: $0 [--stage|--notarize]" >&2; exit 2 ;;
+UPLOAD_DRAFT=false
+case "$MODE:$#:${2:-}" in
+    --stage:0:|--stage:1:|--notarize:1:|--preflight:2:?*) ;;
+    --notarize:2:--upload-draft) UPLOAD_DRAFT=true ;;
+    *) echo "usage: $0 [--stage | --notarize [--upload-draft] | --preflight APP]" >&2; exit 2 ;;
 esac
 
 require_command() {
@@ -19,6 +24,33 @@ require_command() {
         exit 1
     }
 }
+
+resolve_sparkle_tools() {
+    xcodebuild -resolvePackageDependencies -project "$PROJECT" -scheme "$SCHEME" \
+        -clonedSourcePackagesDirPath "$PACKAGES_PATH" -onlyUsePackageVersionsFromResolvedFile
+    if [[ ! -x "$SPARKLE_BIN/generate_keys" || ! -x "$SPARKLE_BIN/sign_update" ]]; then
+        echo "Sparkle signing tools are missing from $SPARKLE_BIN." >&2
+        exit 1
+    fi
+}
+
+check_sparkle_key() {
+    local app_key keychain_key
+    app_key="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$1/Contents/Info.plist")"
+    keychain_key="$("$SPARKLE_BIN/generate_keys" -p)"
+    if [[ -z "$app_key" || "$app_key" != "$keychain_key" ]]; then
+        echo "Built app's SUPublicEDKey does not match the Sparkle key in the login Keychain." >&2
+        exit 1
+    fi
+    echo "Sparkle public key matches the login Keychain."
+}
+
+if [[ "$MODE" == "--preflight" ]]; then
+    require_command xcodebuild
+    resolve_sparkle_tools
+    check_sparkle_key "$2"
+    exit 0
+fi
 
 for command in xcodegen xcodebuild security codesign ditto xcrun shasum lipo git python3 spctl tar; do
     require_command "$command"
@@ -52,6 +84,14 @@ if [[ "$MODE" == "--notarize" && -z "$ASC_PROFILE" && -z "$NOTARY_PROFILE" && ( 
     exit 2
 fi
 if [[ "$MODE" == "--notarize" && -n "$ASC_PROFILE" ]]; then require_command asc; fi
+if [[ "$MODE" == "--notarize" ]]; then
+    RELEASE_NOTES_FILE="${RELEASE_NOTES_FILE:-}"
+    if [[ ! -f "$RELEASE_NOTES_FILE" || ! -s "$RELEASE_NOTES_FILE" ]]; then
+        echo "Set RELEASE_NOTES_FILE to a nonempty Markdown file with release notes." >&2
+        exit 2
+    fi
+fi
+if "$UPLOAD_DRAFT"; then require_command gh; fi
 
 xcodegen generate
 if [[ -n "$(git status --porcelain)" ]]; then
@@ -59,8 +99,10 @@ if [[ -n "$(git status --porcelain)" ]]; then
     exit 1
 fi
 SOURCE_COMMIT="$(git rev-parse HEAD)"
+if [[ "$MODE" == "--notarize" ]]; then resolve_sparkle_tools; fi
 BUILD_SETTINGS="$(xcodebuild -project "$PROJECT" -scheme "$SCHEME" \
-    -configuration "$CONFIGURATION" -showBuildSettings -json)"
+    -configuration "$CONFIGURATION" -clonedSourcePackagesDirPath "$PACKAGES_PATH" \
+    -onlyUsePackageVersionsFromResolvedFile -showBuildSettings -json)"
 read -r VERSION BUILD_NUMBER < <(python3 -c '
 import json, sys
 settings = next(item["buildSettings"] for item in json.load(sys.stdin) if item["target"] == "StatBar")
@@ -70,6 +112,14 @@ print(settings["MARKETING_VERSION"], settings["CURRENT_PROJECT_VERSION"])
     echo "Could not read the release version and build number." >&2
     exit 1
 }
+TAG="v$VERSION"
+if "$UPLOAD_DRAFT"; then
+    read -r tag_commit _ <<< "$(git ls-remote "https://github.com/$REPOSITORY.git" "refs/tags/$TAG^{}")"
+    if [[ "$tag_commit" != "$SOURCE_COMMIT" ]]; then
+        echo "Push the annotated tag $TAG pointing to $SOURCE_COMMIT before uploading a draft." >&2
+        exit 1
+    fi
+fi
 
 SUFFIX=""
 if [[ "$MODE" == "--notarize" ]]; then SUFFIX="-notarized"; fi
@@ -87,6 +137,9 @@ ZIP_PATH="$OUTPUT_DIR/StatBar-${VERSION}-arm64.zip"
 SHA_PATH="$ZIP_PATH.sha256"
 NOTARY_ZIP="$OUTPUT_DIR/notarization-upload.zip"
 NOTARY_RESULT="$OUTPUT_DIR/notarization.json"
+APPCAST_PATH="$OUTPUT_DIR/appcast.xml"
+NOTES_PATH="$OUTPUT_DIR/release-notes.md"
+if [[ "$MODE" == "--notarize" ]]; then cp "$RELEASE_NOTES_FILE" "$NOTES_PATH"; fi
 
 # Build an immutable committed snapshot, so edits or commits in the working
 # checkout during the archive cannot make its provenance manifest inaccurate.
@@ -100,6 +153,8 @@ xcodebuild archive \
     -scheme "$SCHEME" \
     -configuration "$CONFIGURATION" \
     -destination "generic/platform=macOS" \
+    -clonedSourcePackagesDirPath "$PACKAGES_PATH" \
+    -onlyUsePackageVersionsFromResolvedFile \
     -archivePath "$ARCHIVE_PATH" \
     DEVELOPMENT_TEAM="$TEAM_ID" \
     CODE_SIGN_IDENTITY="$DEVELOPER_IDENTITY" \
@@ -159,6 +214,7 @@ ARCHITECTURES="$(lipo -archs "$APP_PATH/Contents/MacOS/StatBar")"
 }
 
 if [[ "$MODE" == "--notarize" ]]; then
+    check_sparkle_key "$APP_PATH"
     ditto -c -k --keepParent "$APP_PATH" "$NOTARY_ZIP"
     if [[ -n "$ASC_PROFILE" ]]; then
         asc --profile "$ASC_PROFILE" notarization submit --file "$NOTARY_ZIP" --wait --output json > "$NOTARY_RESULT"
@@ -233,11 +289,55 @@ manifest = {
 (root / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 PY
 
+if [[ "$MODE" == "--notarize" ]]; then
+    check_sparkle_key "$VERIFIED_APP"
+    SIGNATURE="$("$SPARKLE_BIN/sign_update" -p "$ZIP_PATH")"
+    "$SPARKLE_BIN/sign_update" --verify "$ZIP_PATH" "$SIGNATURE"
+    python3 - "$REPOSITORY" "$TAG" "$ZIP_PATH" "$NOTES_PATH" "$APPCAST_PATH" "$SIGNATURE" <<'PY'
+import json, pathlib, sys, xml.etree.ElementTree as ET
+
+repo, tag, archive, notes, appcast, signature = sys.argv[1:]
+archive, notes, appcast = map(pathlib.Path, (archive, notes, appcast))
+manifest = json.loads((appcast.parent / "release-manifest.json").read_text())
+version, build = manifest["version"], manifest["build"]
+sparkle = "http://www.andymatuschak.org/xml-namespaces/sparkle"
+ET.register_namespace("sparkle", sparkle)
+rss = ET.Element("rss", {"version": "2.0"})
+channel = ET.SubElement(rss, "channel")
+ET.SubElement(channel, "title").text = "Monitor Updates"
+ET.SubElement(channel, "link").text = f"https://github.com/{repo}/releases"
+ET.SubElement(channel, "description").text = "Release notes and downloads for Monitor."
+item = ET.SubElement(channel, "item")
+ET.SubElement(item, "title").text = f"Monitor {version}"
+ET.SubElement(item, f"{{{sparkle}}}version").text = build
+ET.SubElement(item, f"{{{sparkle}}}shortVersionString").text = version
+ET.SubElement(item, f"{{{sparkle}}}minimumSystemVersion").text = manifest["minimum_macos"]
+ET.SubElement(item, "description", {f"{{{sparkle}}}format": "markdown"}).text = notes.read_text(encoding="utf-8")
+ET.SubElement(item, "enclosure", {
+    "url": f"https://github.com/{repo}/releases/download/{tag}/{archive.name}",
+    "length": str(archive.stat().st_size),
+    "type": "application/octet-stream",
+    f"{{{sparkle}}}edSignature": signature,
+})
+ET.indent(rss)
+xml = ET.tostring(rss, encoding="utf-8", xml_declaration=True)
+ET.fromstring(xml)
+appcast.write_bytes(xml + b"\n")
+PY
+fi
+
 echo "Release artifacts:"
 echo "  $ZIP_PATH"
 echo "  $SHA_PATH"
 echo "  $OUTPUT_DIR/release-manifest.json"
 if [[ "$MODE" == "--stage" ]]; then
     echo "Signed local candidate only; notarization has not been submitted."
+else
+    echo "  $APPCAST_PATH"
 fi
-echo "Prepared from $SOURCE_COMMIT; GitHub publication is a separate step."
+if "$UPLOAD_DRAFT"; then
+    gh release create "$TAG" "$ZIP_PATH" "$SHA_PATH" "$OUTPUT_DIR/release-manifest.json" "$APPCAST_PATH" \
+        --repo "$REPOSITORY" --verify-tag --draft --title "Monitor $VERSION" --notes-file "$NOTES_PATH"
+else
+    echo "Prepared from $SOURCE_COMMIT; GitHub publication is a separate step."
+fi

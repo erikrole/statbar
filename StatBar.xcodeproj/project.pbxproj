@@ -300,7 +300,7 @@
 				PRODUCT_NAME = StatBar;
 				SDKROOT = macosx;
 				SPARKLE_FEED_URL = "https://github.com/erikrole/StatBar/releases/latest/download/appcast.xml";
-				SPARKLE_PUBLIC_ED_KEY = "";
+				SPARKLE_PUBLIC_ED_KEY = "xqTo8RqqqsmWiULqu+mFk/D0Tbi4Vy51ff68KMTF63E=";
 			};
 			name = Release;
 		};
@@ -423,7 +423,7 @@
 				PRODUCT_NAME = StatBar;
 				SDKROOT = macosx;
 				SPARKLE_FEED_URL = "https://github.com/erikrole/StatBar/releases/latest/download/appcast.xml";
-				SPARKLE_PUBLIC_ED_KEY = "";
+				SPARKLE_PUBLIC_ED_KEY = "xqTo8RqqqsmWiULqu+mFk/D0Tbi4Vy51ff68KMTF63E=";
 			};
 			name = Debug;
 		};
