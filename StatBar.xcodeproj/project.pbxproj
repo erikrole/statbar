@@ -10,7 +10,7 @@
 		02D7AA1E5958080EAB4E1963 /* Readers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91754DC25FBB12DD5AE38CA8 /* Readers.swift */; };
 		04B95603BCD1730B8CDEBC4D /* AppLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ADFFB7F990952C3AF4E864E /* AppLaunch.swift */; };
 		18A215F52DA6E8A5DF9B1D8B /* FamilyHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B1791A8F65891797477FD60 /* FamilyHeader.swift */; };
-		2B5A1CE0ED8EDA1CF87968A4 /* AppUpdater in Frameworks */ = {isa = PBXBuildFile; productRef = BC2E422F09039B50705634BE /* AppUpdater */; };
+		2B5A1CE0ED8EDA1CF87968A4 /* AppUpdaterSparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 2CA7DD4A73D17FEEB81D5B9A /* AppUpdaterSparkle */; };
 		5D3116E76D672D762C820308 /* InsightEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD164BA38F8694276F3E4E0B /* InsightEngine.swift */; };
 		71C86AEE34C4AB94A11EEEC8 /* HistoricalRegressionProperties.swift in Sources */ = {isa = PBXBuildFile; fileRef = 758514CA450D9BE20344294E /* HistoricalRegressionProperties.swift */; };
 		74219C8F83730C8C52B0EB41 /* LaunchAtLoginController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3536D3AA5C2FD4690B3A4E4 /* LaunchAtLoginController.swift */; };
@@ -59,6 +59,7 @@
 		96215D9219298D1372039F74 /* MetricFormatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricFormatTests.swift; sourceTree = "<group>"; };
 		BCA8C85862AA7E6D9249279F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D56DD7296A879A20894900B9 /* StatBar.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = StatBar.icon; sourceTree = "<group>"; };
+		D66663352FDA20FFB08F6782 /* app-updater-sparkle */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "app-updater-sparkle"; path = "../app-updater-sparkle"; sourceTree = SOURCE_ROOT; };
 		DCDBCAF9E511FD19823F99F9 /* AppUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdate.swift; sourceTree = "<group>"; };
 		E9EE0ED2C79A45A848349176 /* StatMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatMonitor.swift; sourceTree = "<group>"; };
 		EEEED98D4F3CD67BBBB9F5B1 /* StatBarTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StatBarTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -71,7 +72,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				2B5A1CE0ED8EDA1CF87968A4 /* AppUpdater in Frameworks */,
+				2B5A1CE0ED8EDA1CF87968A4 /* AppUpdaterSparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -111,6 +112,7 @@
 			isa = PBXGroup;
 			children = (
 				B292146F22DDE051B8B87982 /* brand */,
+				9BE9655140329193CDB6A20B /* Packages */,
 				2C2E54FFF23F21B078AF102F /* StatBar */,
 				8F4D11B85B46084E3CBCEFB6 /* StatBarTests */,
 				24123809BCA1C81F8F44B66E /* Products */,
@@ -129,6 +131,14 @@
 				550338DD53302FA605A1AC19 /* StatMonitorTests.swift */,
 			);
 			path = StatBarTests;
+			sourceTree = "<group>";
+		};
+		9BE9655140329193CDB6A20B /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				D66663352FDA20FFB08F6782 /* app-updater-sparkle */,
+			);
+			name = Packages;
 			sourceTree = "<group>";
 		};
 		B292146F22DDE051B8B87982 /* brand */ = {
@@ -157,7 +167,7 @@
 			);
 			name = StatBar;
 			packageProductDependencies = (
-				BC2E422F09039B50705634BE /* AppUpdater */,
+				2CA7DD4A73D17FEEB81D5B9A /* AppUpdaterSparkle */,
 			);
 			productName = StatBar;
 			productReference = 5DF23135E0E629EBA7E5DF18 /* StatBar.app */;
@@ -209,7 +219,7 @@
 			mainGroup = 435B2999948BE7C52494CF16;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				5BB3C3B253E6E35A9AC0BAA7 /* XCRemoteSwiftPackageReference "app-updater" */,
+				F4BB66BE40F632AF151F965E /* XCLocalSwiftPackageReference "../app-updater-sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 24123809BCA1C81F8F44B66E /* Products */;
@@ -299,6 +309,8 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.erole.StatBar;
 				PRODUCT_NAME = StatBar;
 				SDKROOT = macosx;
+				SPARKLE_FEED_URL = "https://github.com/erikrole/StatBar/releases/latest/download/appcast.xml";
+				SPARKLE_PUBLIC_ED_KEY = "";
 			};
 			name = Release;
 		};
@@ -420,6 +432,8 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.erole.StatBar;
 				PRODUCT_NAME = StatBar;
 				SDKROOT = macosx;
+				SPARKLE_FEED_URL = "https://github.com/erikrole/StatBar/releases/latest/download/appcast.xml";
+				SPARKLE_PUBLIC_ED_KEY = "";
 			};
 			name = Debug;
 		};
@@ -519,22 +533,17 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCRemoteSwiftPackageReference section */
-		5BB3C3B253E6E35A9AC0BAA7 /* XCRemoteSwiftPackageReference "app-updater" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/erikrole/app-updater.git";
-			requirement = {
-				kind = revision;
-				revision = e40e410da1362a5fd4b88f5b479b34af9c530d5b;
-			};
+/* Begin XCLocalSwiftPackageReference section */
+		F4BB66BE40F632AF151F965E /* XCLocalSwiftPackageReference "../app-updater-sparkle" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../app-updater-sparkle";
 		};
-/* End XCRemoteSwiftPackageReference section */
+/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		BC2E422F09039B50705634BE /* AppUpdater */ = {
+		2CA7DD4A73D17FEEB81D5B9A /* AppUpdaterSparkle */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 5BB3C3B253E6E35A9AC0BAA7 /* XCRemoteSwiftPackageReference "app-updater" */;
-			productName = AppUpdater;
+			productName = AppUpdaterSparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

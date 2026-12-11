@@ -1,16 +1,14 @@
 import AppKit
-import AppUpdater
+import AppUpdaterSparkle
 
 /// One updater for the lifetime of the host.
 @MainActor
 enum AppUpdate {
     static var busyReason: @MainActor @Sendable () -> String? = { nil }
-    static let updater = AppUpdater(.init(
-        repository: "erikrole/StatBar", assetName: "StatBar.zip",
-        busyReason: { busyReason() }, postUpdate: .quiet,
-        autoInstall: { UserDefaults.standard.object(forKey: autoUpdateKey) as? Bool ?? true },
-        stableFeedURL: URL(string: "https://raw.githubusercontent.com/erikrole/releases/main/feeds/statbar.json"),
-        installOnQuit: { UserDefaults.standard.bool(forKey: installOnQuitKey) }
+    /// Prototype: Sparkle underneath, the same pill on top. The feed and public key come from Info.plist.
+    static let updater = SparkleUpdater(.init(
+        busyReason: { busyReason() },
+        autoInstall: { UserDefaults.standard.object(forKey: autoUpdateKey) as? Bool ?? true }
     ))
 
     /// The Settings switch; on unless turned off.
