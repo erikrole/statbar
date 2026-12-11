@@ -101,9 +101,10 @@ in the menu bar. Requires Apple Silicon and macOS 27 or later.
 The release is Developer ID-signed and notarized, with its ticket stapled. A
 SHA-256 checksum file is attached to the release alongside the ZIP.
 
-**[Monitor 1.0.4 (build 10)](https://github.com/erikrole/statbar/releases/tag/v1.0.4)**
-is the current public release. It uses the classic AppUpdater. See the
-[release record](docs/releasing.md#monitor-104-build-10) for verification.
+**[Monitor 1.0.5 (build 11)](https://github.com/erikrole/statbar/releases/tag/v1.0.5)**
+is the current public release. The classic updater in 1.0.4 installs this build,
+which uses Sparkle for future updates. See the
+[release record](docs/releasing.md#monitor-105-build-11) for verification.
 
 ## Build and run
 
@@ -174,7 +175,7 @@ Monitor is released under the MIT License.
 
 ## App updates
 
-This branch uses `AppUpdaterSparkle` at AppUpdater revision `2c2d5d4` with Sparkle
+Monitor uses `AppUpdaterSparkle` at AppUpdater revision `2c2d5d4` with Sparkle
 2.10.1. Normal Release launches check the GitHub Release appcast automatically.
 Tests and diagnostic launches skip automatic checks. Use **Check for Updates…**
 in the popover Settings menu. With **Update automatically** enabled, a ready

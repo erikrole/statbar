@@ -132,7 +132,7 @@ download, and verify the published ZIP digest and Sparkle signature.
 
 ## Bridge from classic AppUpdater
 
-The current stable release is 1.0.4 (build 10). Its classic updater accepts
+The final classic release was 1.0.4 (build 10). Its updater accepts
 `StatBar-<version>-arm64.zip` and validates the archive and app identity. The
 1.0.5 bridge (build 11) acknowledges classic startup after normal app startup
 and starts only Sparkle's update checks.
@@ -163,6 +163,21 @@ own signed artifacts and installed helpers.
 
 Do not commit certificates, private keys, provisioning assets, or notarization
 credentials.
+
+## Monitor 1.0.5 (build 11)
+
+[Monitor 1.0.5](https://github.com/erikrole/statbar/releases/tag/v1.0.5) ships from
+`076334744b47a3e198a5ac660a1ce196b83dafe5`. Apple accepted submission
+`427213d0-c6aa-44df-8de9-611f6ac3c1ca`. All 87 optimized tests passed. The public
+ZIP and appcast matched the verified local files. Feed commit `c72d53b` lists
+1.0.5 for the classic updater.
+
+The installed public 1.0.4 upgraded through **Check for Updates…** and
+**Restart to update**. Build 11 relaunched from `/Applications`, cleared the
+classic backup and receipts, and passed Gatekeeper. Separately, Sparkle installed
+the same notarized ZIP on quit from a loopback test feed.
+
+SHA-256: `1bcdf40dcf963305e629b17865b4312a905447546c31b09392dc587c29c96324`.
 
 ## Monitor 1.0.4 (build 10)
 
