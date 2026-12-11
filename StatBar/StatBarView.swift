@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import AppUpdaterSparkle
 
 struct StatBarView: View {
     /// The popover's fixed size, shared with the app delegate.
@@ -52,6 +53,12 @@ struct StatBarView: View {
                          statusColor: headerStatus.color)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+            if !isSnapshot {
+                // Empty unless an update is ready (or a manual check is running); ImageRenderer can't draw its buttons.
+                UpdateBanner(prompt: AppUpdate.updater.prompt)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, AppUpdate.updater.prompt.phase == .none ? 0 : 10)
+            }
             if !monitor.insights.isEmpty || !monitor.recentEvents.isEmpty {
                 nowCard.transition(.opacity)
             }
