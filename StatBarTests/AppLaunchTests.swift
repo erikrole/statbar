@@ -94,6 +94,41 @@ final class AppLaunchTests: XCTestCase {
     }
 
     @MainActor
+    func testClassicUpgradeFinishesCleanupAfterAnAcknowledgedRelaunchIsInterrupted() throws {
+        try withClassicUpgradeFixture { app, backup, pending, ready, token, defaults in
+            try Data(token.utf8).write(to: ready)
+            AppUpdate.finishClassicUpgrade(at: app, version: "1.0.5", defaults: defaults)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: app.path))
+            for artifact in [backup, pending, ready] {
+                XCTAssertFalse(FileManager.default.fileExists(atPath: artifact.path), artifact.lastPathComponent)
+            }
+        }
+    }
+
+    @MainActor
+    func testClassicUpgradePreservesBackupIfStartupRecordCannotBeRead() throws {
+        try withClassicUpgradeFixture { app, backup, pending, ready, _, defaults in
+            try Data("incomplete startup record".utf8).write(to: pending)
+            AppUpdate.finishClassicUpgrade(at: app, version: "1.0.5", defaults: defaults)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: app.path))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: backup.path))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: pending.path))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: ready.path))
+        }
+    }
+
+    @MainActor
+    func testCleanSparkleLaunchLeavesNoClassicUpdaterLock() throws {
+        try withClassicUpgradeFixture { app, backup, pending, _, _, defaults in
+            let fm = FileManager.default
+            try fm.removeItem(at: backup)
+            try fm.removeItem(at: pending)
+            AppUpdate.finishClassicUpgrade(at: app, version: "1.0.5", defaults: defaults)
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: app.deletingLastPathComponent().path), ["StatBar.app"])
+        }
+    }
+
+    @MainActor
     private func withClassicUpgradeFixture(
         _ test: (URL, URL, URL, URL, String, UserDefaults) throws -> Void
     ) throws {

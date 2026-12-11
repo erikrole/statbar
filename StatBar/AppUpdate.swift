@@ -39,7 +39,10 @@ enum AppUpdate {
     /// Classic releases may upgrade directly to any later Sparkle build. Their
     /// helper waits for the startup receipt before discarding the previous app.
     static func finishClassicUpgrade(at appURL: URL, version: String, defaults: UserDefaults) {
-        guard AppUpdater.hasUnconfirmedUpdate(at: appURL) else { return }
+        // An acknowledged record can still need cleanup if the helper exited
+        // before removing the backup or receipts. Let AppUpdater handle both.
+        let startupRecord = appURL.deletingLastPathComponent().appending(path: ".\(appURL.lastPathComponent).updater-startup")
+        guard FileManager.default.fileExists(atPath: startupRecord.path) else { return }
         let classic = AppUpdater(.init(repository: "erikrole/StatBar", assetName: "StatBar.zip",
                                        appURL: appURL, currentVersion: version, postUpdate: .quiet),
                                  defaults: defaults)

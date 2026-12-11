@@ -143,15 +143,23 @@ and starts only Sparkle's update checks.
    without starting the classic update scheduler. Keep that compatibility for
    later releases that classic clients may reach directly.
 2. Run the classic AppUpdater `swift run ReleaseCheck PREVIOUS.app ARCHIVE VERSION SHA256`
-   against the extracted public 1.0.4 app and the candidate ZIP. Also drive an
-   isolated, real classic updater install and confirm the new version starts,
-   acknowledges startup, and clears the pending state and backup. Test a
-   subsequent higher build via Sparkle from a test feed.
+   at the revision used by the public app, against the extracted public app and
+   the notarized candidate. Exercise the classic relaunch helper and the next
+   launch after install-on-quit using temporary copies. Confirm startup clears
+   the pending state and backup in both cases. Exercise interrupted cleanup,
+   checksum rejection, and rollback. Test a subsequent higher build via Sparkle
+   from a test feed.
 3. Publish the verified ZIP, checksum, manifest and appcast in the same stable
    release. Verify the ZIP with AppUpdater's `verify-published-release.sh`, then
    refresh `erikrole/releases`'s `feeds/statbar.json` with `update-stable-feed.py`
    so classic automatic checks can select the release. The same ZIP also serves
    users who install manually.
+
+For each migrating app, repeat these checks against that app's public build,
+classic updater pin, archive format, and stable feed. Preserve its existing
+distribution identity and quit guards. A signed Monitor ZIP validates the Monitor
+path. Hosts that ship DMGs or embed widgets and extensions need checks of their
+own signed artifacts and installed helpers.
 
 Do not commit certificates, private keys, provisioning assets, or notarization
 credentials.
