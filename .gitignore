@@ -19,4 +19,5 @@ xcuserdata/
 *.xcresult
 
 # Local Claude state
-.claude/
+.claude/*
+!.claude/skills/
