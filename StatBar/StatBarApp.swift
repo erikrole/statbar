@@ -136,18 +136,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let measured = MeasuredLayout(reading: reading, layout: presentation.layout)
         guard let item = statusItem, let button = item.button, measuredLayout != measured else { return }
         measuredLayout = measured
-        button.title = switch presentation.layout {
-        case .standard: reading == .iconOnly ? "" : "100%"
-        case .compact: ""
-        case .expanded: MenuBarPresentation.expandedTitle(cpu: 1, gpu: 1)
-        }
+        // On macOS 27 fittingSize can stay pinned to the compact width after
+        // its first layout. Let AppKit follow the actual title in adaptive mode.
+        // Format.menuBarPercent pads each monospaced figure to three places.
+        item.length = NSStatusItem.variableLength
+        appliedPresentation = nil
+        guard presentation.layout == .standard else { return }
+        button.title = reading == .iconOnly ? "" : "100%"
         let contentWidth = [MenuBarAttention.none, .warning, .critical].map { attention in
             button.image = statusImage(for: attention, reading: reading)
             return button.fittingSize.width
         }.max() ?? 0
         item.length = ceil(contentWidth)
-        // Force the next update to set the real title and image.
-        appliedPresentation = nil
     }
 
     /// Clicks in other apps, and only while the popover is up. A monitor left installed
