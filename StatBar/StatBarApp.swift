@@ -17,7 +17,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var wakeTask: Task<Void, Never>?
     private var appliedPresentation: MenuBarPresentation?
     private var statusImages: [String: NSImage] = [:]
-    private var measuredReading: MenuBarReading?
+    private var measuredLayout: MeasuredLayout?
+    private var observesTweaks = false
+
+    /// The status item's width is measured once per reading and layout.
+    private struct MeasuredLayout: Equatable {
+        var reading: MenuBarReading
+        var layout: MenuBarLayout
+    }
     /// `NSApplication.delegate` is weak, so the process has to own this.
     private static var retained: AppDelegate?
 
@@ -73,6 +80,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 // Initialize Login Items only after this copy wins the launch.
                 _ = launchAtLogin
             }
+            // Idle profiles must not depend on a live Tweaks toggle.
+            if !launchMode.isDiagnostic { observeTweaksPreference() }
             configureStatusItem()
             monitor.onSample = { [weak self] in self?.updateStatusItemIfNeeded() }
             observeScreenSleep()
@@ -119,13 +128,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         updateStatusItemIfNeeded()
     }
 
-    /// Measures the widest contents for one reading. macOS supplies the status item's outer
+    /// Measures the widest contents for one reading and layout. macOS supplies the status item's outer
     /// padding; adding our own made the menu bar pill unnecessarily wide. The width stays
     /// fixed while the reading is unchanged, so changing percentages never move nearby items.
-    private func applyStatusItemLength(for reading: MenuBarReading) {
-        guard let item = statusItem, let button = item.button, measuredReading != reading else { return }
-        measuredReading = reading
-        button.title = reading == .iconOnly ? "" : "100%"
+    private func applyStatusItemLength(for presentation: MenuBarPresentation) {
+        let reading = presentation.reading
+        let measured = MeasuredLayout(reading: reading, layout: presentation.layout)
+        guard let item = statusItem, let button = item.button, measuredLayout != measured else { return }
+        measuredLayout = measured
+        button.title = switch presentation.layout {
+        case .standard: reading == .iconOnly ? "" : "100%"
+        case .compact: ""
+        case .expanded: MenuBarPresentation.expandedTitle(cpu: 1, gpu: 1)
+        }
         let contentWidth = [MenuBarAttention.none, .warning, .critical].map { attention in
             button.image = statusImage(for: attention, reading: reading)
             return button.fittingSize.width
@@ -179,6 +194,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         )
     }
 
+    /// Tweaks ▸ Menu Bar can switch Monitor to its compact layout. The preference is read
+    /// at launch and again whenever Tweaks announces a menu-bar rule change. Delivery is
+    /// immediate because AppKit otherwise holds distributed notifications while an
+    /// accessory app is inactive, which a menu-bar app almost always is.
+    private func observeTweaksPreference() {
+        monitor.compactMenuBar = CompactMenuBarPreference.read()
+        guard !observesTweaks else { return }
+        observesTweaks = true
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(tweaksMenuBarRulesChanged(_:)),
+            name: CompactMenuBarPreference.changedNotification, object: nil,
+            suspensionBehavior: .deliverImmediately
+        )
+    }
+
+    @objc private func tweaksMenuBarRulesChanged(_ notification: Notification) {
+        monitor.compactMenuBar = CompactMenuBarPreference.read()
+    }
+
     private func observeScreenSleep() {
         let center = NSWorkspace.shared.notificationCenter
         sleepTask = Task { [weak self] in
@@ -221,17 +255,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         sleepTask?.cancel()
         wakeTask?.cancel()
         endOutsideClickMonitoring()
+        if observesTweaks { DistributedNotificationCenter.default().removeObserver(self) }
     }
 
-    /// CPU percentage beside a gauge. Warnings replace the gauge with a triangle.
+    /// The chosen reading beside a gauge, or the Tweaks compact layout. Warnings replace
+    /// the gauge with a triangle in every layout.
     /// The button is left alone when the visible reading has not changed.
     private func updateStatusItemIfNeeded() {
         guard let button = statusItem?.button else { return }
         let presentation = monitor.menuBarPresentation
-        applyStatusItemLength(for: presentation.reading)
+        applyStatusItemLength(for: presentation)
         guard presentation != appliedPresentation else { return }
         let imageChanged = appliedPresentation?.attention != presentation.attention
             || appliedPresentation?.reading != presentation.reading
+            || appliedPresentation?.layout != presentation.layout
         appliedPresentation = presentation
         if button.title != presentation.title {
             button.title = presentation.title

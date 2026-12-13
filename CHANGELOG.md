@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Optional compact menu bar, switched on from Tweaks: Monitor shows only its symbol and widens to CPU + GPU under sustained heavy load (75% for 15 s; back after 30 s under 50%). Alerts and menus are unchanged. Off by default.
+
 ## 1.0.5
 
 - Monitor uses Sparkle for updates. A dot in the menu bar and a row in the popover show when an update is ready.

@@ -22,6 +22,9 @@ covers the whole machine.
   once, leaving outer padding to macOS, and keeps that compact width fixed. It is redrawn
   only when that percentage or the attention state changes. A warning replaces the
   gauge with a yellow triangle; a critical condition uses a red one.
+  With Tweaks' compact Monitor option on, the item shows only its symbol and widens to
+  "CPU 83% GPU 71%" after CPU or GPU stays at 75% or more for 15 seconds, returning to
+  the symbol once both stay under 50% for 30 seconds. Alerts and the popover are unchanged.
 - **Now:** a short list of what needs attention, most serious first, and a log of what
   just happened. Conditions have to hold for a while before they show, so one busy
   second never flickers in:

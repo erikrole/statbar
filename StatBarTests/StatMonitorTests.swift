@@ -28,6 +28,103 @@ final class StatMonitorTests: XCTestCase {
         }
     }
 
+    // MARK: - Tweaks compact menu bar
+
+    func testCompactPreferenceIsOffUnlessExplicitlyTrue() throws {
+        let name = "StatBarTests.Tweaks.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertFalse(CompactMenuBarPreference.isEnabled(in: nil))
+        XCTAssertFalse(CompactMenuBarPreference.isEnabled(in: defaults))
+        defaults.set(false, forKey: CompactMenuBarPreference.key)
+        XCTAssertFalse(CompactMenuBarPreference.isEnabled(in: defaults))
+        defaults.set(true, forKey: CompactMenuBarPreference.key)
+        XCTAssertTrue(CompactMenuBarPreference.isEnabled(in: defaults))
+        XCTAssertEqual(CompactMenuBarPreference.suiteName, "com.erole.Tweaks")
+        XCTAssertEqual(CompactMenuBarPreference.key, "menuBarMonitor")
+        XCTAssertEqual(CompactMenuBarPreference.changedNotification.rawValue, "com.erole.Tweaks.menuBarRulesChanged")
+    }
+
+    func testHeavyLoadExpandsOnlyAfterSustainedLoad() {
+        var tracker = HeavyLoadTracker()
+        tracker.update(cpu: 0.9, gpu: nil, now: start)
+        tracker.update(cpu: 0.9, gpu: nil, now: start.addingTimeInterval(14))
+        XCTAssertFalse(tracker.isExpanded)
+        // One quiet sample restarts the clock.
+        tracker.update(cpu: 0.6, gpu: nil, now: start.addingTimeInterval(15))
+        tracker.update(cpu: 0.9, gpu: nil, now: start.addingTimeInterval(16))
+        tracker.update(cpu: 0.9, gpu: nil, now: start.addingTimeInterval(30))
+        XCTAssertFalse(tracker.isExpanded)
+        tracker.update(cpu: 0.9, gpu: nil, now: start.addingTimeInterval(31))
+        XCTAssertTrue(tracker.isExpanded)
+    }
+
+    func testHeavyGPULoadAloneExpands() {
+        var tracker = HeavyLoadTracker()
+        for second in stride(from: 0.0, through: 16, by: 2) {
+            tracker.update(cpu: 0.1, gpu: 0.8, now: start.addingTimeInterval(second))
+        }
+        XCTAssertTrue(tracker.isExpanded)
+    }
+
+    func testHeavyLoadCollapsesWithHysteresisAndResets() {
+        var tracker = HeavyLoadTracker()
+        tracker.update(cpu: 0.8, gpu: nil, now: start)
+        tracker.update(cpu: 0.8, gpu: nil, now: start.addingTimeInterval(15))
+        XCTAssertTrue(tracker.isExpanded)
+        // Between the thresholds it stays expanded indefinitely.
+        tracker.update(cpu: 0.6, gpu: 0.55, now: start.addingTimeInterval(20))
+        tracker.update(cpu: 0.6, gpu: 0.55, now: start.addingTimeInterval(200))
+        XCTAssertTrue(tracker.isExpanded)
+        tracker.update(cpu: 0.2, gpu: 0.1, now: start.addingTimeInterval(201))
+        tracker.update(cpu: 0.2, gpu: 0.1, now: start.addingTimeInterval(230))
+        XCTAssertTrue(tracker.isExpanded)
+        tracker.update(cpu: 0.2, gpu: 0.1, now: start.addingTimeInterval(231))
+        XCTAssertFalse(tracker.isExpanded)
+        // Garbage readings count as idle, and reset forgets a pending crossing.
+        tracker.update(cpu: .nan, gpu: .infinity, now: start.addingTimeInterval(240))
+        XCTAssertFalse(tracker.isExpanded)
+        tracker.update(cpu: 0.9, gpu: nil, now: start.addingTimeInterval(300))
+        tracker.reset()
+        tracker.update(cpu: 0.9, gpu: nil, now: start.addingTimeInterval(316))
+        XCTAssertFalse(tracker.isExpanded)
+    }
+
+    func testCompactAndExpandedPresentationsKeepAlerts() {
+        let compact = MenuBarPresentation.make(cpu: 0.42, gpu: 0.1, layout: .compact, attention: nil)
+        XCTAssertEqual(compact.title, "")
+        XCTAssertEqual(compact.attention.symbolName(for: compact.reading), "gauge.with.dots.needle.33percent")
+        let critical = MenuBarPresentation.make(cpu: 0.42, gpu: nil, layout: .compact, attention: .critical)
+        XCTAssertEqual(critical.attention, .critical)
+        XCTAssertNotEqual(compact, critical)
+        let expanded = MenuBarPresentation.make(cpu: 0.834, gpu: 0.71, layout: .expanded, attention: .warning)
+        XCTAssertEqual(expanded.title, "CPU 83%\u{2007} GPU 71%\u{2007}")
+        XCTAssertEqual(expanded.attention, .warning)
+        XCTAssertNotEqual(expanded.layout, compact.layout)
+        XCTAssertEqual(MenuBarPresentation.make(cpu: 1, gpu: nil, layout: .expanded, attention: nil).title,
+                       "CPU 100% GPU –\u{2007}\u{2007}")
+        XCTAssertEqual(MenuBarPresentation.expandedTitle(cpu: 1, gpu: 1), "CPU 100% GPU 100%")
+    }
+
+    func testCompactOffLeavesTheStandardPresentation() {
+        let monitor = StatMonitor()
+        let standard = MenuBarPresentation.make(cpu: monitor.cpu, memory: monitor.memory?.usedFraction,
+                                                reading: monitor.menuBarReading, attention: monitor.attentionLevel,
+                                                topInsightID: monitor.insights.first?.id)
+        XCTAssertEqual(monitor.menuBarPresentation.layout, .standard)
+        XCTAssertEqual(monitor.menuBarPresentation.title, standard.title)
+        XCTAssertEqual(monitor.menuBarPresentation.reading, standard.reading)
+        var redraws = 0
+        monitor.onSample = { redraws += 1 }
+        monitor.compactMenuBar = true
+        XCTAssertEqual(monitor.menuBarPresentation.layout, .compact)
+        XCTAssertEqual(monitor.menuBarPresentation.title, "")
+        monitor.compactMenuBar = true
+        monitor.compactMenuBar = false
+        XCTAssertEqual(monitor.menuBarPresentation.layout, .standard)
+        XCTAssertEqual(redraws, 2, "Only real changes redraw")
+    }
+
     private func networkSample(_ monitor: StatMonitor, interface: String? = "en0", bytes: UInt64?, seconds: Double) {
         monitor.applyNetworkSample(
             route: ActiveRoute(interfaceName: interface, routerAddress: interface == nil ? nil : "192.0.2.1"),

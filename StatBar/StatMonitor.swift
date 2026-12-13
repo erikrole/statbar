@@ -69,6 +69,16 @@ final class StatMonitor {
             onSample?()
         }
     }
+    /// Tweaks ▸ Menu Bar opt-in, read from the Tweaks domain and never written here.
+    /// When on, the item shows only its symbol and widens to CPU + GPU under sustained load.
+    @ObservationIgnored var compactMenuBar = false {
+        didSet {
+            guard compactMenuBar != oldValue else { return }
+            loadTracker.reset()
+            onSample?()
+        }
+    }
+    @ObservationIgnored private(set) var loadTracker = HeavyLoadTracker()
     private var engine = InsightEngine()
     private var hasDetail = false
     private var notificationSchedule = NotificationSchedule()
@@ -195,6 +205,7 @@ final class StatMonitor {
         // in the idle footprint.
         autoreleasepool {
             sampleFast()
+            if compactMenuBar { loadTracker.update(cpu: cpu, gpu: gpu, now: Date()) }
             thermalState = ProcessInfo.processInfo.thermalState
             // Detail every tick while you're looking, otherwise every 30 s so StatBar can
             // still notice a runaway app, a full disk or a mounted drive on its own.
@@ -529,6 +540,8 @@ final class StatMonitor {
         quickSampler = QuickProcessSampler()
         hasDetail = false
         engine.resetPending()
+        // A sleep gap is not sustained load.
+        loadTracker.reset()
     }
 
     /// One sleep for every reading. Tolerance lets the kernel coalesce the wake;
@@ -555,6 +568,14 @@ final class StatMonitor {
     /// What the status item actually draws. Equal values must not touch the button:
     /// assigning an image or title marks the menu bar dirty in WindowServer.
     var menuBarPresentation: MenuBarPresentation {
+        if compactMenuBar {
+            var presentation = MenuBarPresentation.make(cpu: cpu, gpu: gpu,
+                                                        layout: loadTracker.isExpanded ? .expanded : .compact,
+                                                        attention: attentionLevel, topInsightID: insights.first?.id)
+            // Compact shows no figures; keep the tooltip's CPU reading current.
+            if presentation.layout == .compact { presentation.tooltipKey = Format.percentValue(cpu) }
+            return presentation
+        }
         var presentation = MenuBarPresentation.make(cpu: cpu, memory: memory?.usedFraction, reading: menuBarReading,
                                                     attention: attentionLevel, topInsightID: insights.first?.id)
         // The tooltip reads CPU; when the title doesn't, key on CPU so it stays current.
@@ -709,10 +730,67 @@ enum MenuBarReading: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// How the status item is laid out. `standard` follows Settings ▸ Menu Bar Shows;
+/// the other two belong to the Tweaks compact opt-in.
+enum MenuBarLayout: Hashable, Sendable {
+    case standard, compact, expanded
+}
+
+/// Tweaks (com.erole.Tweaks) owns the compact menu-bar preference; Monitor only reads it.
+enum CompactMenuBarPreference {
+    nonisolated static let suiteName = "com.erole.Tweaks"
+    nonisolated static let key = "menuBarMonitor"
+    nonisolated static let changedNotification = Notification.Name("com.erole.Tweaks.menuBarRulesChanged")
+
+    /// Off unless the key is explicitly true; a missing domain leaves current behaviour.
+    nonisolated static func isEnabled(in defaults: UserDefaults?) -> Bool {
+        defaults?.bool(forKey: key) == true
+    }
+
+    /// A fresh suite instance on every read, so a change from Tweaks is never served stale.
+    nonisolated static func read() -> Bool {
+        isEnabled(in: UserDefaults(suiteName: suiteName))
+    }
+}
+
+/// Decides when compact mode widens to CPU + GPU. Busy is the higher of CPU and GPU.
+/// It expands after busy stays at or above 75% for 15 s and collapses after busy stays
+/// below 50% for 30 s; the gap keeps a load hovering near one line from flickering.
+struct HeavyLoadTracker: Equatable {
+    nonisolated static let expandFraction = 0.75
+    nonisolated static let expandAfter: TimeInterval = 15
+    nonisolated static let collapseFraction = 0.5
+    nonisolated static let collapseAfter: TimeInterval = 30
+
+    private(set) var isExpanded = false
+    private var crossingSince: Date?
+
+    mutating func update(cpu: Double, gpu: Double?, now: Date) {
+        let busy = max(cpu.isFinite ? cpu : 0, gpu.flatMap { $0.isFinite ? $0 : nil } ?? 0)
+        let crossing = isExpanded ? busy < Self.collapseFraction : busy >= Self.expandFraction
+        guard crossing else {
+            crossingSince = nil
+            return
+        }
+        let since = crossingSince ?? now
+        crossingSince = since
+        if now.timeIntervalSince(since) >= (isExpanded ? Self.collapseAfter : Self.expandAfter) {
+            isExpanded.toggle()
+            crossingSince = nil
+        }
+    }
+
+    mutating func reset() {
+        isExpanded = false
+        crossingSince = nil
+    }
+}
+
 struct MenuBarPresentation: Equatable {
     var title: String
     var attention: MenuBarAttention
     var reading: MenuBarReading = .cpu
+    var layout: MenuBarLayout = .standard
     /// The top insight's stable id, so the tooltip refreshes when the reason changes
     /// without redrawing for every changing number in its title.
     var topInsightID: String?
@@ -733,5 +811,23 @@ struct MenuBarPresentation: Equatable {
         case .iconOnly: ""
         }
         return MenuBarPresentation(title: title, attention: level, reading: reading, topInsightID: topInsightID)
+    }
+
+    /// Compact: the symbol alone. Expanded: "CPU 83% GPU 71%", each figure padded to
+    /// the width of "100%". Alerts replace the symbol in both, as in the standard layout.
+    static func make(cpu: Double, gpu: Double?, layout: MenuBarLayout,
+                     attention: Insight.Severity?, topInsightID: String? = nil) -> MenuBarPresentation {
+        var presentation = make(cpu: cpu, reading: .cpu, attention: attention, topInsightID: topInsightID)
+        presentation.layout = layout
+        switch layout {
+        case .standard: break
+        case .compact: presentation.title = ""
+        case .expanded: presentation.title = expandedTitle(cpu: cpu, gpu: gpu)
+        }
+        return presentation
+    }
+
+    static func expandedTitle(cpu: Double, gpu: Double?) -> String {
+        "CPU \(Format.menuBarPercent(cpu)) GPU \(Format.menuBarPercent(gpu ?? .nan))"
     }
 }
