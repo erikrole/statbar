@@ -33,7 +33,7 @@ targets:
         INFOPLIST_FILE: StatBar/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: StatBar
         DEVELOPMENT_TEAM: T26T3G8C7Q
-        SPARKLE_FEED_URL: https://github.com/erikrole/StatBar/releases/latest/download/appcast.xml
+        SPARKLE_FEED_URL: https://github.com/erikrole/statbar/releases/latest/download/appcast.xml
         SPARKLE_PUBLIC_ED_KEY: "xqTo8RqqqsmWiULqu+mFk/D0Tbi4Vy51ff68KMTF63E="
       configs:
         Debug:
