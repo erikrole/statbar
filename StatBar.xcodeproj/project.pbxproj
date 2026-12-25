@@ -11,6 +11,7 @@
 		04B95603BCD1730B8CDEBC4D /* AppLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ADFFB7F990952C3AF4E864E /* AppLaunch.swift */; };
 		0E745245931EBBE4F6DCD97C /* PopoverAccessibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2634E87520DC302101E07E6 /* PopoverAccessibilityTests.swift */; };
 		18A215F52DA6E8A5DF9B1D8B /* FamilyHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B1791A8F65891797477FD60 /* FamilyHeader.swift */; };
+		23CE754F2FA4AB4BFDEFC449 /* SleepObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = E75D3076176FE3554BDD98B1 /* SleepObserver.swift */; };
 		2B5A1CE0ED8EDA1CF87968A4 /* AppUpdaterSparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 2CA7DD4A73D17FEEB81D5B9A /* AppUpdaterSparkle */; };
 		46926463389D3EC65BB657CD /* Verdict.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF57D5ED859FC1BA4666D670 /* Verdict.swift */; };
 		59ACE58E3EE79BEA2A9645F8 /* ProcessRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B85E79C5A7923AEE8E54559 /* ProcessRow.swift */; };
@@ -70,6 +71,7 @@
 		C2634E87520DC302101E07E6 /* PopoverAccessibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopoverAccessibilityTests.swift; sourceTree = "<group>"; };
 		D56DD7296A879A20894900B9 /* StatBar.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = StatBar.icon; sourceTree = "<group>"; };
 		DCDBCAF9E511FD19823F99F9 /* AppUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdate.swift; sourceTree = "<group>"; };
+		E75D3076176FE3554BDD98B1 /* SleepObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepObserver.swift; sourceTree = "<group>"; };
 		E9EE0ED2C79A45A848349176 /* StatMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatMonitor.swift; sourceTree = "<group>"; };
 		EEEED98D4F3CD67BBBB9F5B1 /* StatBarTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StatBarTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F3536D3AA5C2FD4690B3A4E4 /* LaunchAtLoginController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAtLoginController.swift; sourceTree = "<group>"; };
@@ -112,6 +114,7 @@
 				2432D1AADD6C9B693B6EDD8D /* PowerReader.swift */,
 				2B85E79C5A7923AEE8E54559 /* ProcessRow.swift */,
 				91754DC25FBB12DD5AE38CA8 /* Readers.swift */,
+				E75D3076176FE3554BDD98B1 /* SleepObserver.swift */,
 				07CBB179B5C64C04F51D7B17 /* StatBarApp.swift */,
 				65EA4229047A48A266E83A38 /* StatBarView.swift */,
 				E9EE0ED2C79A45A848349176 /* StatMonitor.swift */,
@@ -264,6 +267,7 @@
 				F43556644109C8E1A69BDBA4 /* PowerReader.swift in Sources */,
 				59ACE58E3EE79BEA2A9645F8 /* ProcessRow.swift in Sources */,
 				02D7AA1E5958080EAB4E1963 /* Readers.swift in Sources */,
+				23CE754F2FA4AB4BFDEFC449 /* SleepObserver.swift in Sources */,
 				C7FC14350B97206DA350A4C3 /* StatBarApp.swift in Sources */,
 				A5DF8FC531A8598341660262 /* StatBarView.swift in Sources */,
 				9BA3F7F8E33D543DB83D440F /* StatMonitor.swift in Sources */,

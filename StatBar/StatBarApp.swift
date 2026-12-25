@@ -13,8 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var popover: NSPopover?
     private var statusItem: NSStatusItem?
     private var outsideClickMonitor: Any?
-    private var sleepTask: Task<Void, Never>?
-    private var wakeTask: Task<Void, Never>?
+    private var sleepObserver: SleepObserver?
     private var appliedPresentation: MenuBarPresentation?
     private var statusImages: [String: NSImage] = [:]
     private var measuredLayout: MeasuredLayout?
@@ -86,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if !launchMode.isDiagnostic { observeTweaksPreference() }
             configureStatusItem()
             monitor.onSample = { [weak self] in self?.updateStatusItemIfNeeded() }
-            observeScreenSleep()
+            observeSleep()
             monitor.start()
             if !launchMode.isDiagnostic { AppUpdate.checkOnLaunch() }
         }
@@ -215,18 +214,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         monitor.compactMenuBar = CompactMenuBarPreference.read()
     }
 
-    private func observeScreenSleep() {
-        let center = NSWorkspace.shared.notificationCenter
-        sleepTask = Task { [weak self] in
-            for await _ in center.notifications(named: NSWorkspace.screensDidSleepNotification) {
-                self?.monitor.setPaused(true)
-            }
-        }
-        wakeTask = Task { [weak self] in
-            for await _ in center.notifications(named: NSWorkspace.screensDidWakeNotification) {
-                self?.monitor.setPaused(false)
-            }
-        }
+    private func observeSleep() {
+        sleepObserver = SleepObserver(
+            // Nobody is looking, and an open popover would redraw every two seconds all night.
+            onDisplaySleep: { [weak self] in
+                guard self?.popover?.isShown == true else { return }
+                self?.popover?.performClose(nil)
+            },
+            onSystemSleep: { [weak self] in self?.monitor.setPaused($0) }
+        )
     }
 
     func popoverDidShow(_ notification: Notification) {
@@ -254,8 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         startupTask?.cancel()
         monitor.stop()
-        sleepTask?.cancel()
-        wakeTask?.cancel()
+        sleepObserver?.stop()
         endOutsideClickMonitoring()
         if observesTweaks { DistributedNotificationCenter.default().removeObserver(self) }
     }

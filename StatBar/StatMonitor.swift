@@ -126,7 +126,7 @@ final class StatMonitor {
     private(set) var sessionUploadBytes: Double = 0
     private(set) var connectedSince: Date?
     /// Interface counters when this route came up. Counters are cumulative, so totals
-    /// stay right across display sleep, when sampling pauses.
+    /// stay right across sleep, when sampling pauses.
     private var sessionBaseline: InterfaceCounters?
     private let networkReader = SystemNetworkReader()
     private var lastCounters: InterfaceCounters?
@@ -557,7 +557,7 @@ final class StatMonitor {
         if detailIsQueued { sampleDetail() }
     }
 
-    /// Stops sampling while the displays sleep, so StatBar costs nothing overnight.
+    /// Stops sampling while the Mac sleeps. It keeps going while only the displays do.
     func setPaused(_ paused: Bool) {
         guard paused != isPaused else { return }
         isPaused = paused
@@ -592,7 +592,7 @@ final class StatMonitor {
         uploadRate = 0
         cpuReader.reset()
         quickSampler = QuickProcessSampler()
-        // The list from before the displays slept describes a different moment.
+        // The list from before the Mac slept describes a different moment.
         processes = []
         processesAreProvisional = false
         hasDetail = false

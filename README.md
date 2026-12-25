@@ -89,8 +89,9 @@ can coalesce the wake; with the popover open the leeway is a quarter of a second
 Battery samples every ten seconds in the background and every two seconds with the
 popover open. Detail readings refresh at startup, after wake, and every thirty
 seconds in the background; opening the popover refreshes detail every two seconds,
-with the app list normally refreshing every ten seconds. Sampling pauses when
-the displays sleep, and the network path monitor is cancelled with it. A stalled
+with the app list normally refreshing every ten seconds. Sampling continues
+while only the displays sleep, so an unattended render still raises alerts, and pauses
+while the Mac itself sleeps, along with the network path monitor. A stalled
 disk or process read retains one worker slot until it returns; fast readings, fans
 and network details continue independently. The popover's view exists only while it
 is open.

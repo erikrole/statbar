@@ -426,7 +426,7 @@ struct InsightEngine {
         }
     }
 
-    /// Forgets half-elapsed timers, e.g. after the displays slept, so time asleep doesn't
+    /// Forgets half-elapsed timers, e.g. after the Mac slept, so time asleep doesn't
     /// count toward "offline for 20 s" or "kept awake for 30 min".
     mutating func resetPending() {
         firstSeen = [:]

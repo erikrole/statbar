@@ -272,6 +272,25 @@ final class StatMonitorTests: XCTestCase {
         monitor.stop()
     }
 
+    func testOnlySystemSleepPausesAndLitDisplaysAlwaysResume() {
+        let center = NotificationCenter()
+        var displaySleeps = 0
+        var states: [Bool] = []
+        let observer = SleepObserver(center: center, onDisplaySleep: { displaySleeps += 1 }, onSystemSleep: { states.append($0) })
+        center.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+        XCTAssertEqual(displaySleeps, 1)
+        XCTAssertEqual(states, [], "sampling continues while only the displays sleep")
+        center.post(name: NSWorkspace.willSleepNotification, object: nil)
+        center.post(name: NSWorkspace.didWakeNotification, object: nil)
+        XCTAssertEqual(states, [true, false])
+        center.post(name: NSWorkspace.willSleepNotification, object: nil)
+        center.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+        XCTAssertEqual(states, [true, false, true, false])
+        observer.stop()
+        center.post(name: NSWorkspace.willSleepNotification, object: nil)
+        XCTAssertEqual(states.count, 4)
+    }
+
     func testAppListFromBeforeSleepIsDropped() async throws {
         let reader = SuspendedDetailReader()
         let monitor = StatMonitor { request in await reader.read(request) }
