@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.7
 
 Every section now fits the popover without scrolling, and several wrong readings are fixed.
 
@@ -17,6 +17,10 @@ Every section now fits the popover without scrolling, and several wrong readings
 - VoiceOver reads the settings menu as "Settings" instead of "Gear shape".
 - "You're offline" waits 20 seconds, so waking the Mac doesn't trigger it.
 - Optional compact menu bar, switched on from Tweaks: Monitor shows only its symbol and widens to CPU + GPU under sustained heavy load (75% for 15 s; back after 30 s under 50%). Alerts and menus are unchanged. Off by default.
+
+## 1.0.6
+
+- Updates use Sparkle's own window, which shows what changed and guides you through installing and restarting Monitor.
 
 ## 1.0.5
 
