@@ -190,8 +190,8 @@ extension HistoricalRegressionProperties {
 
     // 37c8c49: pre-sleep grace periods do not carry over to the next wake.
     func testWakeRestartsIndependentOfflineAndGPUGracePeriods() {
-        for elapsedBeforeSleep in [0, 4, 5, 119, 120] {
-            for elapsedAfterWake in [0, 4, 5, 119, 120] {
+        for elapsedBeforeSleep in [0, 19, 20, 119, 120] {
+            for elapsedAfterWake in [0, 19, 20, 119, 120] {
                 var engine = InsightEngine()
                 var signals = Signals()
                 signals.now = Date(timeIntervalSince1970: 0)
@@ -205,7 +205,7 @@ extension HistoricalRegressionProperties {
                 engine.update(signals)
                 signals.now.addTimeInterval(Double(elapsedAfterWake))
                 engine.update(signals)
-                XCTAssertEqual(engine.active.contains { $0.id == "offline" }, elapsedAfterWake >= 5)
+                XCTAssertEqual(engine.active.contains { $0.id == "offline" }, elapsedAfterWake >= 20)
                 XCTAssertEqual(engine.active.contains { $0.id == "gpu" }, elapsedAfterWake >= 120)
             }
         }
@@ -329,7 +329,9 @@ extension HistoricalRegressionProperties {
                     let large = total >= 500_000_000_000
                     let critical = free * 20 < total || (large && free < 10_000_000_000)
                     let warning = free * 10 < total || (large && free < 50_000_000_000)
-                    XCTAssertEqual(engine.active.first?.severity, critical ? .critical : warning ? .warning : nil)
+                    // Cards and sticks under 500 GB are meant to fill up: a note at most.
+                    let expected: Insight.Severity? = !warning && !critical ? nil : !large ? .info : critical ? .critical : .warning
+                    XCTAssertEqual(engine.active.first?.severity, expected)
                 }
             }
         }

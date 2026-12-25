@@ -201,8 +201,13 @@ struct VolumeInfo: Identifiable, Equatable, Sendable {
     let name: String
     let url: URL
     let total: Int64
-    let available: Int64
+    /// What macOS will make available for something you want to keep: free space plus
+    /// purgeable files it clears on demand. The figure Finder shows and alerts judge.
+    var available: Int64
     let isInternal: Bool
+    /// Blocks free this instant, before macOS purges anything.
+    var freeNow: Int64? = nil
+    var isReadOnly = false
 
     var usedFraction: Double {
         guard total > 0 else { return 0 }
@@ -213,44 +218,10 @@ struct VolumeInfo: Identifiable, Equatable, Sendable {
 }
 
 enum DiskReader {
-    /// Local, browsable volumes: the startup disk first, then media drives by name.
-    /// Network shares are left out because asking them for space can stall.
-    static func volumes() -> [VolumeInfo] {
-        let keys: [URLResourceKey] = [
-            .volumeNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey,
-            .volumeAvailableCapacityKey, .volumeIsInternalKey, .volumeIsBrowsableKey,
-            .volumeIsLocalKey, .volumeIsRootFileSystemKey, .volumeUUIDStringKey,
-        ]
-        let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: [.skipHiddenVolumes]) ?? []
-        var result: [(VolumeInfo, Bool)] = []
-        for url in urls {
-            guard let values = try? url.resourceValues(forKeys: Set(keys)),
-                  values.volumeIsBrowsable == true, values.volumeIsLocal == true,
-                  let total = values.volumeTotalCapacity, total > 0
-            else { continue }
-            let available = values.volumeAvailableCapacityForImportantUsage
-                ?? Int64(values.volumeAvailableCapacity ?? 0)
-            result.append((VolumeInfo(
-                id: url.path,
-                name: values.volumeName ?? url.lastPathComponent,
-                url: url,
-                total: Int64(total),
-                available: available,
-                isInternal: values.volumeIsInternal ?? false
-            ), values.volumeIsRootFileSystem ?? false))
-        }
-        return result
-            .sorted { lhs, rhs in
-                if lhs.1 != rhs.1 { return lhs.1 }
-                return lhs.0.name.localizedStandardCompare(rhs.0.name) == .orderedAscending
-            }
-            .map(\.0)
-    }
-
-    /// A cheap read of local volumes straight from the kernel's mount table (well under a
-    /// millisecond, against ~80 ms for FileManager). Free space here excludes purgeable
-    /// space, so it's slightly conservative; it drives background checks, while the
-    /// popover uses `volumes()` for Finder-matching numbers.
+    /// Local, browsable volumes straight from the kernel's mount table (well under a
+    /// millisecond): the startup disk first, then the rest by name. Network shares are left
+    /// out because asking them for space can stall. `available` starts as the kernel's free
+    /// blocks, which can be hundreds of gigabytes short on APFS; `CapacityCache` corrects it.
     static func quickVolumes() -> [VolumeInfo] {
         var mounts: UnsafeMutablePointer<statfs>?
         let count = getmntinfo(&mounts, MNT_NOWAIT)
@@ -273,10 +244,23 @@ enum DiskReader {
                 url: URL(filePath: path),
                 total: Int64(entry.f_blocks) * blockSize,
                 available: Int64(entry.f_bavail) * blockSize,
-                isInternal: identity.isInternal
+                isInternal: identity.isInternal,
+                freeNow: Int64(entry.f_bavail) * blockSize,
+                isReadOnly: flags & UInt32(MNT_RDONLY) != 0
             ))
         }
-        return result
+        return result.sorted { lhs, rhs in
+            if (lhs.id == "/") != (rhs.id == "/") { return lhs.id == "/" }
+            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    /// Space macOS would make available for important files. A fresh URL each time, because
+    /// URL caches resource values. Takes 3 to 25 ms per volume, so callers go through `CapacityCache`.
+    static func importantCapacity(of volume: VolumeInfo) -> Int64? {
+        let url = URL(filePath: volume.id)
+        return try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage
     }
 
     // NSCache is documented as thread-safe; it's read from the background detail task.
@@ -326,6 +310,49 @@ enum DiskReader {
     }
 }
 
+/// Turns the kernel's free blocks into the space that is really available, asking macOS
+/// only when the last answer is old or free space has moved a lot since.
+struct CapacityCache: Sendable {
+    /// Free blocks moving this far means a big copy, render or purge: ask again.
+    static let staleAfterChange: Int64 = 5_000_000_000
+
+    private struct Entry: Sendable {
+        /// Last good answer, nil if macOS has never given one for this volume.
+        var available: Int64?
+        var freeWhenRead: Int64
+        var readAt: Date
+    }
+    private var entries: [String: Entry] = [:]
+
+    mutating func apply(to volumes: [VolumeInfo], maxAge: TimeInterval, now: Date = Date(),
+                        query: (VolumeInfo) -> Int64? = DiskReader.importantCapacity) -> [VolumeInfo] {
+        var kept: [String: Entry] = [:]
+        let result = volumes.map { volume -> VolumeInfo in
+            // A mounted disk image has nothing to purge. The startup volume is a sealed,
+            // read-only snapshot but shares its space with the writable data volume.
+            if volume.isReadOnly && volume.id != "/" { return volume }
+            let free = volume.freeNow ?? volume.available
+            // Total is part of the key so another drive at the same path starts over.
+            let key = "\(volume.id)|\(volume.total)"
+            var entry = entries[key]
+            let age = entry.map { now.timeIntervalSince($0.readAt) }
+            let isCurrent = entry.map { abs($0.freeWhenRead - free) <= Self.staleAfterChange } == true
+                && age.map { $0 >= 0 && $0 < maxAge } == true
+            if !isCurrent {
+                // Some file systems answer 0 or nothing; keep the last good answer.
+                let answer = query(volume).flatMap { $0 > 0 ? $0 : nil }
+                entry = Entry(available: answer ?? entry?.available, freeWhenRead: free, readAt: now)
+            }
+            kept[key] = entry
+            var volume = volume
+            volume.available = min(max(entry?.available ?? free, free), max(volume.total, free))
+            return volume
+        }
+        entries = kept
+        return result
+    }
+}
+
 // MARK: - Fans
 
 /// Reads fan speeds from the System Management Controller. Reading is allowed
@@ -361,6 +388,12 @@ final class FanReader {
     func speeds() -> [Double] {
         guard let count = readValue("FNum").flatMap(Self.fanCount) else { return [] }
         return (0..<count).compactMap { readValue("F\($0)Ac").flatMap(Self.plausibleRPM) }
+    }
+
+    /// Top speed of each fan in RPM. Fixed per Mac, so read it once.
+    func maximums() -> [Double] {
+        guard let count = readValue("FNum").flatMap(Self.fanCount) else { return [] }
+        return (0..<count).compactMap { readValue("F\($0)Mx").flatMap(Self.plausibleRPM) }
     }
 
     private func readValue(_ key: String) -> Double? {
@@ -443,8 +476,8 @@ struct ProcessUsage: Identifiable, Equatable, Sendable {
 
 /// Per-process CPU and memory straight from the kernel via libproc: about 7 ms for every
 /// process you own, against ~55 ms to launch `ps`. Processes owned by other users
-/// (WindowServer, root daemons) aren't visible this way, which is fine for spotting
-/// runaway apps in the background; the popover still uses `ps` for the full list.
+/// (WindowServer, root daemons) aren't visible this way; while the popover is open
+/// `ProcessReader` fills in just those, so opening it never changes an app's numbers.
 struct QuickProcessSampler: Sendable {
     struct CPUTime {
         let launch: UInt64
@@ -459,9 +492,23 @@ struct QuickProcessSampler: Sendable {
     private var previous: [pid_t: CPUTime] = [:]
     private var namesByPath: [String: String] = [:]
     private var previousAt: UInt64 = 0
+    /// Processes the last call could read, so `ps` can supply only the others.
+    private(set) var coveredPIDs: Set<pid_t> = []
+
+    /// Below this the average is mostly noise.
+    static let minimumInterval: TimeInterval = 1
+
+    private static func seconds(_ ticks: UInt64) -> TimeInterval {
+        var timebase = mach_timebase_info_data_t()
+        guard mach_timebase_info(&timebase) == KERN_SUCCESS, timebase.denom > 0 else { return 0 }
+        return Double(ticks) * Double(timebase.numer) / Double(timebase.denom) / 1e9
+    }
+
     /// CPU is the average since the previous call. The first call only records the baseline
     /// and returns nil: publishing it would list every app at 0% CPU until the next sample.
-    mutating func sample() -> [ProcessUsage]? {
+    /// A call sooner than `minimumInterval` also returns nil and leaves the baseline alone.
+    mutating func sample(minimumInterval: TimeInterval = 0) -> [ProcessUsage]? {
+        if previousAt != 0, Self.seconds(mach_absolute_time() - previousAt) < minimumInterval { return nil }
         var pids = [pid_t](repeating: 0, count: 8192)
         let count = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
         let now = mach_absolute_time()
@@ -486,7 +533,7 @@ struct QuickProcessSampler: Sendable {
             guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { continue }
             let full = String(cCharacters: path)
             // Key by the observed path so exec and PID reuse immediately pick up the new name.
-            let name = namesByPath[full] ?? ProcessReader.outermostAppName(full) ?? URL(filePath: full).lastPathComponent
+            let name = namesByPath[full] ?? ProcessReader.displayName(path: full, command: URL(filePath: full).lastPathComponent)
             activeNames[full] = name
             var entry = groups[name] ?? (0, 0, 0)
             entry.cpu += cpu
@@ -496,6 +543,7 @@ struct QuickProcessSampler: Sendable {
         }
         namesByPath = activeNames
         previous = current
+        coveredPIDs = Set(current.keys)
         previousAt = now
         guard elapsedTicks > 0 else { return nil }
         return groups.map { ProcessUsage(name: $0.key, cpu: $0.value.cpu, memory: $0.value.memory, count: $0.value.count) }
@@ -505,7 +553,7 @@ struct QuickProcessSampler: Sendable {
 /// Top apps by CPU and memory from `ps`. Helper processes are folded into the app
 /// whose bundle they live in, so Chrome's or Dia's dozens of helpers count as one app.
 enum ProcessReader {
-    static func sample() -> [ProcessUsage] {
+    static func sample(excluding covered: Set<pid_t> = []) -> [ProcessUsage] {
         let process = Process()
         process.executableURL = URL(filePath: "/bin/ps")
         process.arguments = ["-Aceo", "pid=,pcpu=,rss=,comm="]
@@ -517,17 +565,17 @@ enum ProcessReader {
         guard (try? process.run()) != nil else { return [] }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        return parse(String(decoding: data, as: UTF8.self), path: executablePath)
+        return parse(String(decoding: data, as: UTF8.self), excluding: covered, path: executablePath)
     }
 
-    static func parse(_ output: String, path: (Int32) -> String? = { _ in nil }) -> [ProcessUsage] {
+    static func parse(_ output: String, excluding covered: Set<pid_t> = [], path: (Int32) -> String? = { _ in nil }) -> [ProcessUsage] {
         var groups: [String: (cpu: Double, memory: UInt64, count: Int)] = [:]
         for line in output.split(separator: "\n") {
             let parts = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true)
-            guard parts.count == 4, let pid = Int32(parts[0]),
+            guard parts.count == 4, let pid = Int32(parts[0]), !covered.contains(pid),
                   let cpu = Double(parts[1]), cpu.isFinite, cpu >= 0,
                   let rssKB = UInt64(parts[2]) else { continue }
-            let name = path(pid).flatMap(outermostAppName) ?? appName(String(parts[3]))
+            let name = displayName(path: path(pid), command: String(parts[3]))
             let bytes = rssKB > UInt64.max / 1024 ? UInt64.max : rssKB * 1024
             var entry = groups[name] ?? (0, 0, 0)
             entry.cpu = min(Double.greatestFiniteMagnitude, entry.cpu + cpu)
@@ -537,6 +585,37 @@ enum ProcessReader {
         }
         return groups.map { ProcessUsage(name: $0.key, cpu: $0.value.cpu, memory: $0.value.memory, count: $0.value.count) }
     }
+
+    /// Adds two lists that cover different processes, joining rows that share a name.
+    static func merge(_ lhs: [ProcessUsage], _ rhs: [ProcessUsage]) -> [ProcessUsage] {
+        var groups = Dictionary(lhs.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        for other in rhs {
+            guard let mine = groups[other.name] else { groups[other.name] = other; continue }
+            let (memory, overflow) = mine.memory.addingReportingOverflow(other.memory)
+            groups[other.name] = ProcessUsage(name: other.name, cpu: mine.cpu + other.cpu,
+                                              memory: overflow ? .max : memory, count: mine.count + other.count)
+        }
+        return Array(groups.values)
+    }
+
+    /// The app a process belongs to, else a plain name for macOS's own background work.
+    static func displayName(path: String?, command: String) -> String {
+        if let app = path.flatMap(outermostAppName) { return app }
+        let name = appName(command)
+        return backgroundJobs[name] ?? name
+    }
+
+    /// Exact process names only, so nothing else is ever relabelled.
+    private static let backgroundJobs: [String: String] = [
+        "mds": spotlight, "mds_stores": spotlight, "mdworker": spotlight, "mdworker_shared": spotlight,
+        "spotlightknowledged": spotlight, "corespotlightd": spotlight,
+        "mediaanalysisd": "Photos analysis", "photoanalysisd": "Photos analysis",
+        "backupd": timeMachine,
+        "cloudd": "Cloud sync", "bird": "Cloud sync", "fileproviderd": "Cloud sync",
+        "VTDecoderXPCService": "Video decode/encode", "VTEncoderXPCService": "Video decode/encode",
+    ]
+    static let spotlight = "Spotlight indexing"
+    static let timeMachine = "Time Machine"
 
     /// "/Applications/Google Chrome.app/Contents/Frameworks/…/Google Chrome Helper.app/…" → "Google Chrome".
     static func outermostAppName(_ path: String) -> String? {

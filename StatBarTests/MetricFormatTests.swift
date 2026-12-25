@@ -103,14 +103,16 @@ final class MetricFormatTests: XCTestCase {
             "CurrentCapacity": 90, "MaxCapacity": 100, "IsCharging": false, "ExternalConnected": true,
             "AvgTimeToEmpty": 749, "Voltage": 12_000, "InstantAmperage": 0,
         ]))
-        XCTAssertEqual(holding.stateLabel, "Plugged in, not charging")
+        XCTAssertEqual(holding.stateLabel, "Plugged in, holding charge")
         XCTAssertNil(holding.remainingLabel)
-        // Plugged in but still draining (the charger can't keep up): the time matters.
+        // A few watts either way is normal while holding a charge.
         let draining = try XCTUnwrap(PowerReader.snapshot(from: [
             "CurrentCapacity": 60, "MaxCapacity": 100, "IsCharging": false, "ExternalConnected": true,
             "AvgTimeToEmpty": 90, "Voltage": 12_000, "InstantAmperage": NSNumber(value: Int64(-500)),
         ]))
-        XCTAssertEqual(draining.remainingLabel, "1 h 30 min left")
+        XCTAssertNil(draining.remainingLabel, "the estimate swings with the load while on the charger")
+        XCTAssertFalse(draining.isDrainingOnAC)
+        XCTAssertEqual(draining.stateLabel, "Plugged in, holding charge")
         XCTAssertNil(hourAndHalf.adapterWatts)
 
         let full = try XCTUnwrap(PowerReader.snapshot(from: [
@@ -194,14 +196,13 @@ final class MetricFormatTests: XCTestCase {
     func testHeatLabelsRejectUnreadableFanSamples() {
         XCTAssertEqual(Format.thermal(.nominal), "Cool")
         XCTAssertEqual(Format.thermal(.fair), "Warm")
-        XCTAssertEqual(Format.thermal(.serious), "Hot, throttling")
-        XCTAssertEqual(Format.thermal(.critical), "Critical, throttling hard")
+        XCTAssertEqual(Format.thermal(.serious), "Hot")
+        XCTAssertEqual(Format.thermal(.critical), "Very hot")
         XCTAssertEqual(Format.rpm(0), "Off")
         XCTAssertEqual(Format.rpm(0.4), "Off")
         XCTAssertEqual(Format.rpm(2480.6), "2481 rpm")
         XCTAssertEqual(Format.rpm(.nan), "–")
         XCTAssertEqual(Format.rpm(80_000), "–")
-        XCTAssertEqual(Format.fanReading(1200, index: 1, count: 2), "Fan 2: 1200 rpm")
         XCTAssertEqual(FanReader.plausibleRPM(1800), 1800)
         XCTAssertNil(FanReader.plausibleRPM(.nan))
         XCTAssertNil(FanReader.plausibleRPM(-1))

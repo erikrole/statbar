@@ -18,18 +18,26 @@ struct BatterySnapshot: Equatable, Sendable {
     /// Maximum capacity as a fraction of design capacity.
     let health: Double?
 
+    /// A Mac holding its charge on AC still trades a few watts with the battery. Only a
+    /// flow this large means the charger isn't covering the load.
+    static let materialDrainWatts = 10.0
+
+    var isDrainingOnAC: Bool {
+        isPluggedIn && !isFull && !isCharging && (flowWatts ?? 0) <= -Self.materialDrainWatts
+    }
+
     var stateLabel: String {
         if isFull { return "Charged" }
         if isCharging { return "Charging" }
-        if isPluggedIn { return "Plugged in, not charging" }
+        if isDrainingOnAC { return "Plugged in, using battery (\(Format.wholeWatts(flowWatts ?? 0)))" }
+        if isPluggedIn { return "Plugged in, holding charge" }
         return "On battery"
     }
 
     var remainingLabel: String? {
         guard let minutesRemaining, minutesRemaining > 0, !isFull else { return nil }
-        // On AC and holding charge, macOS still reports a time to empty. Only show it
-        // when the battery is really draining (the charger can't keep up).
-        if isPluggedIn && !isCharging && (flowWatts ?? 0) > -1 { return nil }
+        // On AC macOS still reports a time to empty, which comes and goes with the load.
+        if isPluggedIn && !isCharging { return nil }
         let hours = minutesRemaining / 60
         let minutes = minutesRemaining % 60
         let time: String

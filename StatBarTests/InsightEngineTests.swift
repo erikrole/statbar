@@ -49,20 +49,62 @@ final class InsightEngineTests: XCTestCase {
     func testSystemProcessesAreNotRunaways() {
         var engine = InsightEngine()
         let busy = [ProcessUsage(name: "WindowServer", cpu: 300, memory: 0, count: 1)]
+            + ["mds_stores", "backupd"].map {
+                ProcessUsage(name: ProcessReader.displayName(path: nil, command: $0), cpu: 300, memory: 0, count: 1)
+            }
         engine.update(signals(at: 0) { $0.processes = busy })
         engine.update(signals(at: 120) { $0.processes = busy })
         XCTAssertTrue(engine.active.isEmpty)
     }
 
-    func testChargerThatCantKeepUp() {
+    func testChargerWarnsOnlyWhenTheLevelReallyFalls() {
         var engine = InsightEngine()
-        let draining = battery(22, plugged: true, flow: -12, adapter: 60)
-        engine.update(signals(at: 0) { $0.battery = draining })
+        engine.update(signals(at: 0) { $0.battery = battery(64, plugged: true, flow: -30, adapter: 60) })
+        engine.update(signals(at: 400) { $0.battery = battery(63, plugged: true, flow: -30, adapter: 60) })
+        XCTAssertTrue(engine.active.isEmpty, "one point is rounding")
+        engine.update(signals(at: 500) { $0.battery = battery(62, plugged: true, flow: -5, adapter: 60) })
+        XCTAssertEqual(engine.active.first?.title, "Battery is draining on the charger")
+        XCTAssertEqual(engine.active.first?.detail, "Down 2% in 8 min on the 60 W charger.")
+        XCTAssertEqual(engine.active.first?.severity, .warning)
+        XCTAssertTrue(engine.active.first?.notifies ?? false)
+        engine.update(signals(at: 510) { $0.battery = battery(62, plugged: true, flow: 20, adapter: 60) })
         XCTAssertTrue(engine.active.isEmpty)
-        let fresh = engine.update(signals(at: 61) { $0.battery = draining })
-        XCTAssertEqual(fresh.first?.title, "The 60 W charger can't keep up")
-        XCTAssertEqual(fresh.first?.severity, .warning)
-        XCTAssertTrue(fresh.first?.notifies ?? false)
+    }
+
+    func testFastDrainStillWaitsThreeMinutes() {
+        var engine = InsightEngine()
+        engine.update(signals(at: 0) { $0.battery = battery(64, plugged: true, flow: -90) })
+        engine.update(signals(at: 170) { $0.battery = battery(60, plugged: true, flow: -90) })
+        XCTAssertTrue(engine.active.isEmpty)
+        engine.update(signals(at: 180) { $0.battery = battery(60, plugged: true, flow: -90) })
+        XCTAssertEqual(engine.active.map(\.id), ["charger"])
+        engine.resetPending()
+        engine.update(signals(at: 9_000) { $0.battery = battery(50, plugged: true, flow: -90) })
+        XCTAssertTrue(engine.active.isEmpty, "time asleep is not drain")
+    }
+
+    func testHoldingAChargeIsNotADrain() {
+        // Measured on a healthy Mac: 80%, 100 W charger, -5.7 W.
+        var engine = InsightEngine()
+        for second in stride(from: 0.0, through: 3_600, by: 60) {
+            engine.update(signals(at: second) { $0.battery = battery(second < 1_800 ? 80 : 77, plugged: true, flow: -5.7, adapter: 100) })
+            XCTAssertTrue(engine.active.isEmpty)
+        }
+    }
+
+    func testHeatNamesAnAppOnlyWhenItIsBigEnough() {
+        func detail(cores: Double, gpu: Double) -> String? {
+            var engine = InsightEngine()
+            engine.update(signals(at: 0) {
+                $0.thermal = .serious
+                $0.gpu = gpu
+                $0.processes = [ProcessUsage(name: "Xcode", cpu: cores * 100, memory: 0, count: 1)]
+            })
+            return engine.active.first?.detail
+        }
+        XCTAssertEqual(detail(cores: 12, gpu: 1), "Xcode is using 12 cores.")
+        XCTAssertEqual(detail(cores: 0.4, gpu: 0.95), "The GPU is fully busy.")
+        XCTAssertNil(detail(cores: 0.4, gpu: 0.2))
     }
 
     func testLowAndCriticalBattery() {
@@ -90,9 +132,11 @@ final class InsightEngineTests: XCTestCase {
         engine.update(signals(at: 0) { $0.online = true })
         engine.update(signals(at: 2) { $0.online = false; $0.transport = .wifi })
         XCTAssertTrue(engine.active.isEmpty, "a brief blip isn't shown")
-        engine.update(signals(at: 8) { $0.online = false; $0.transport = .wifi })
+        engine.update(signals(at: 10) { $0.online = false; $0.transport = .wifi })
+        XCTAssertTrue(engine.active.isEmpty, "Wi-Fi coming back after wake isn't shown")
+        engine.update(signals(at: 22) { $0.online = false; $0.transport = .wifi })
         XCTAssertEqual(engine.active.first?.title, "You're offline")
-        engine.update(signals(at: 12) { $0.online = true })
+        engine.update(signals(at: 26) { $0.online = true })
         XCTAssertTrue(engine.active.isEmpty)
         XCTAssertEqual(engine.events.map(\.title), ["Back online", "Went offline"])
     }
@@ -125,11 +169,58 @@ final class InsightEngineTests: XCTestCase {
         let full = VolumeInfo(id: "b", name: "Media", url: URL(filePath: "/Volumes/Media"), total: 4_000_000_000_000, available: 300_000_000_000, isInternal: false)
         engine.update(signals(at: 0) { $0.volumes = [full] })
         XCTAssertEqual(engine.active.first?.title, "Media is almost full")
-        XCTAssertEqual(engine.active.first?.action, .storageSettings)
+        XCTAssertEqual(engine.active.first?.action, .openVolume(URL(filePath: "/Volumes/Media")))
         XCTAssertEqual(engine.active.first?.severity, .warning, "7.5% free warns")
         let fuller = VolumeInfo(id: "b", name: "Media", url: URL(filePath: "/Volumes/Media"), total: 4_000_000_000_000, available: 30_000_000_000, isInternal: false)
         engine.update(signals(at: 10) { $0.volumes = [fuller] })
         XCTAssertEqual(engine.active.first?.severity, .critical, "under 1% free is critical")
+        XCTAssertEqual(engine.active.first?.since, start, "still the same condition")
+    }
+
+    private func volume(_ id: String, total: Int64, available: Int64, freeNow: Int64? = nil,
+                        isInternal: Bool = false, isReadOnly: Bool = false) -> VolumeInfo {
+        VolumeInfo(id: id, name: id, url: URL(filePath: id), total: total, available: available,
+                   isInternal: isInternal, freeNow: freeNow, isReadOnly: isReadOnly)
+    }
+
+    func testPurgeableSpaceIsNotAFullDisk() {
+        // Measured: 13.4 GB of free blocks, 605 GB once macOS purges, of 2 TB.
+        var engine = InsightEngine()
+        engine.update(signals(at: 0) {
+            $0.volumes = [self.volume("/", total: 1_995_000_000_000, available: 605_000_000_000,
+                                      freeNow: 13_400_000_000, isInternal: true, isReadOnly: true)]
+        })
+        XCTAssertTrue(engine.active.isEmpty)
+    }
+
+    func testDiskImagesAreSkippedButTheSealedStartupVolumeIsNot() {
+        var engine = InsightEngine()
+        engine.update(signals(at: 0) {
+            $0.volumes = [self.volume("/", total: 2_000_000_000_000, available: 20_000_000_000, isInternal: true, isReadOnly: true),
+                          self.volume("/Volumes/Installer", total: 400_000_000, available: 0, isReadOnly: true)]
+        })
+        XCTAssertEqual(engine.active.map(\.id), ["disk|/"])
+        XCTAssertEqual(engine.active.first?.action, .storageSettings)
+    }
+
+    func testAFullCameraCardIsOnlyANote() {
+        var engine = InsightEngine()
+        engine.update(signals(at: 0) { $0.volumes = [self.volume("/Volumes/CARD", total: 128_000_000_000, available: 1_000_000_000)] })
+        XCTAssertEqual(engine.active.first?.severity, .info)
+        XCTAssertEqual(engine.active.first?.notifies, false)
+    }
+
+    func testDiskWarningHasHysteresis() {
+        var engine = InsightEngine()
+        func isListed(_ gigabytes: Int64, at seconds: TimeInterval) -> Bool {
+            engine.update(signals(at: seconds) { $0.volumes = [self.volume("/Volumes/Media", total: 1_000_000_000_000, available: gigabytes * 1_000_000_000)] })
+            return !engine.active.isEmpty
+        }
+        XCTAssertFalse(isListed(110, at: 0))
+        XCTAssertTrue(isListed(99, at: 2))
+        XCTAssertTrue(isListed(110, at: 4))
+        XCTAssertFalse(isListed(121, at: 6))
+        XCTAssertFalse(isListed(110, at: 8))
     }
 
     func testSevereThingsSortFirst() {

@@ -70,7 +70,6 @@ final class ReaderTests: XCTestCase {
         let memory = try XCTUnwrap(MemoryReader.read())
         XCTAssertGreaterThan(memory.total, 0)
         XCTAssertLessThanOrEqual(memory.used, memory.total)
-        XCTAssertFalse(DiskReader.volumes().isEmpty)
         XCTAssertFalse(CPUReader.readGroups().isEmpty)
     }
 }
@@ -146,8 +145,32 @@ final class QuickReaderTests: XCTestCase {
         let startup = try XCTUnwrap(DiskReader.quickVolumes().first { $0.id == "/" })
         XCTAssertGreaterThan(startup.total, 0)
         XCTAssertGreaterThan(startup.available, 0)
-        // Same id scheme as the full reader, so mount events line up.
-        XCTAssertTrue(DiskReader.volumes().contains { $0.id == "/" })
+        XCTAssertEqual(DiskReader.quickVolumes().first?.id, "/", "startup disk first")
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(DiskReader.importantCapacity(of: startup)), 1)
+    }
+
+    func testSamplerRefusesToAverageOverAnInstant() {
+        var sampler = QuickProcessSampler()
+        XCTAssertNil(sampler.sample(minimumInterval: 60))
+        XCTAssertNil(sampler.sample(minimumInterval: 60))
+        XCTAssertNotNil(sampler.sample(), "the refused call kept the first baseline")
+        XCTAssertTrue(sampler.coveredPIDs.contains(getpid()))
+    }
+
+    func testOtherUsersProcessesJoinWithoutDoubleCounting() {
+        let mine = [ProcessUsage(name: "Dia", cpu: 50, memory: 100, count: 2)]
+        let rows = "10 90.0 1 Dia\n11 5.0 1 Dia\n12 30.0 1 WindowServer"
+        let merged = ProcessReader.merge(mine, ProcessReader.parse(rows, excluding: [10])).sorted { $0.name < $1.name }
+        XCTAssertEqual(merged, [ProcessUsage(name: "Dia", cpu: 55, memory: 1_124, count: 3),
+                                ProcessUsage(name: "WindowServer", cpu: 30, memory: 1_024, count: 1)])
+    }
+
+    func testBackgroundJobsGetPlainNames() {
+        XCTAssertEqual(ProcessReader.displayName(path: "/usr/libexec/mds_stores", command: "mds_stores"), "Spotlight indexing")
+        XCTAssertEqual(ProcessReader.displayName(path: nil, command: "mediaanalysisd"), "Photos analysis")
+        XCTAssertEqual(ProcessReader.displayName(path: "/Applications/bird.app/Contents/MacOS/bird", command: "bird"), "bird", "apps keep their own name")
+        XCTAssertEqual(ProcessReader.displayName(path: nil, command: "mds2"), "mds2")
+        XCTAssertEqual(ProcessReader.displayName(path: "/System/x/com.apple.WebKit.WebContent", command: "com.apple.WebKit.WebContent"), "Web content (all apps)")
     }
 
     func testQuickProcessSamplerSeesOwnProcesses() throws {
@@ -160,5 +183,77 @@ final class QuickReaderTests: XCTestCase {
         XCTAssertFalse(second.isEmpty)
         XCTAssertTrue(second.contains { $0.cpu > 10 }, "the busy test process shows CPU")
         XCTAssertGreaterThan(spin, -1)
+    }
+}
+
+final class CapacityCacheTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 1_000_000)
+    private let gb: Int64 = 1_000_000_000
+
+    private func disk(free: Int64, id: String = "/", isReadOnly: Bool = true) -> VolumeInfo {
+        VolumeInfo(id: id, name: "Disk", url: URL(filePath: id), total: 2_000 * gb, available: free * gb,
+                   isInternal: true, freeNow: free * gb, isReadOnly: isReadOnly)
+    }
+
+    func testAsksOnlyWhenOldOrFreeSpaceMoved() {
+        var cache = CapacityCache()
+        var queries = 0
+        func available(free: Int64, at seconds: TimeInterval) -> Int64? {
+            cache.apply(to: [disk(free: free)], maxAge: 30, now: start.addingTimeInterval(seconds)) { _ in
+                queries += 1
+                return 605 * self.gb
+            }.first?.available
+        }
+        XCTAssertEqual(available(free: 13, at: 0), 605 * gb)
+        XCTAssertEqual(available(free: 14, at: 29), 605 * gb)
+        XCTAssertEqual(queries, 1)
+        _ = available(free: 14, at: 31)
+        XCTAssertEqual(queries, 2, "old")
+        _ = available(free: 20, at: 32)
+        XCTAssertEqual(queries, 3, "free space moved more than 5 GB")
+        _ = available(free: 20, at: 0)
+        XCTAssertEqual(queries, 4, "the clock went back")
+    }
+
+    func testMissingAnswersFallBackToTheLastGoodOneThenFreeBlocks() {
+        var cache = CapacityCache()
+        func available(_ answer: Int64?, at seconds: TimeInterval) -> Int64? {
+            cache.apply(to: [disk(free: 13)], maxAge: 1, now: start.addingTimeInterval(seconds)) { _ in answer }.first?.available
+        }
+        XCTAssertEqual(available(nil, at: 0), 13 * gb)
+        XCTAssertEqual(available(0, at: 2), 13 * gb, "some file systems answer 0")
+        XCTAssertEqual(available(605 * gb, at: 4), 605 * gb)
+        XCTAssertEqual(available(nil, at: 6), 605 * gb)
+    }
+
+    func testDiskImagesAreNotQueried() {
+        var cache = CapacityCache()
+        let image = disk(free: 0, id: "/Volumes/Installer")
+        XCTAssertEqual(cache.apply(to: [image], maxAge: 30) { _ in XCTFail("queried"); return nil }, [image])
+    }
+}
+
+final class TunnelOwnershipTests: XCTestCase {
+    private typealias Tunnel = SystemNetworkReader.TunnelAddress
+    private typealias Service = SystemNetworkReader.NetworkServiceInfo
+    private let tailscale = Tunnel(interface: "utun3", ipv4: 0x6449_6352) // 100.73.99.82
+    private let campus = Tunnel(interface: "utun6", ipv4: 0x0A01_0203)
+    private let tailscaleService = Service(id: "F9A62096", interface: "utun3", name: "Tailscale")
+
+    private func tunnel(_ tunnels: [Tunnel], _ services: [Service]) -> String? {
+        SystemNetworkReader.globalProtectTunnel(tunnels: tunnels, services: services)
+    }
+
+    func testTailscaleIsNotGlobalProtect() {
+        XCTAssertNil(tunnel([tailscale], [tailscaleService]))
+        XCTAssertNil(tunnel([tailscale], []), "by address, if its service is missing")
+        XCTAssertNil(tunnel([campus], [Service(id: "x", interface: "utun6", name: "WireGuard")]))
+    }
+
+    func testGlobalProtectIsFoundBesideTailscale() {
+        XCTAssertEqual(tunnel([tailscale, campus], [tailscaleService]), "utun6")
+        XCTAssertEqual(tunnel([tailscale, campus], [tailscaleService, Service(id: "gpd.pan", interface: "utun6")]), "utun6")
+        XCTAssertEqual(tunnel([tailscale], [Service(id: "gpd.pan", interface: "utun3")]), "utun3", "its own service beats the address")
+        XCTAssertEqual(tunnel([campus], [Service(id: "y", interface: "utun6", name: "GlobalProtect VPN")]), "utun6")
     }
 }

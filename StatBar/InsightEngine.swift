@@ -18,9 +18,12 @@ struct Insight: Identifiable, Equatable, Sendable {
     let notifies: Bool
     /// Where clicking the row takes you, if anywhere.
     var action: Action? = nil
+    /// The app behind the condition, so the row can offer to show it.
+    var culprit: String? = nil
 
     enum Action: Equatable, Sendable {
         case activityMonitor, storageSettings, batterySettings, networkSettings
+        case openVolume(URL)
 
         var url: URL {
             switch self {
@@ -28,6 +31,18 @@ struct Insight: Identifiable, Equatable, Sendable {
             case .storageSettings: URL(string: "x-apple.systempreferences:com.apple.settings.Storage")!
             case .batterySettings: URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension")!
             case .networkSettings: URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension")!
+            case let .openVolume(url): url
+            }
+        }
+
+        /// The button beside an alert.
+        var buttonTitle: String {
+            switch self {
+            case .activityMonitor: "Activity Monitor"
+            case .storageSettings: "Storage Settings"
+            case .batterySettings: "Battery Settings"
+            case .networkSettings: "Network Settings"
+            case .openVolume: "Open"
             }
         }
 
@@ -37,6 +52,7 @@ struct Insight: Identifiable, Equatable, Sendable {
             case .storageSettings: "Open Storage Settings"
             case .batterySettings: "Open Battery Settings"
             case .networkSettings: "Open Network Settings"
+            case .openVolume: "Open in Finder"
             }
         }
     }
@@ -69,15 +85,21 @@ struct InsightEngine {
         var runawayAfter: TimeInterval = 60   // ...for a minute
         var gpuBusy = 0.9
         var gpuBusyAfter: TimeInterval = 120
+        var heatCulpritCores = 2.0      // below this no single app explains the heat
+        var offlineAfter: TimeInterval = 20   // Wi-Fi takes a while to return after wake
         var lowBattery = 20
         var criticalBattery = 10
         var lowDiskFraction = 0.1
         var lowDiskBytes: Int64 = 50_000_000_000
+        /// A drive already listed stays until it is clearly past the line.
+        var lowDiskExitFraction = 0.12
+        var lowDiskExitBytes: Int64 = 60_000_000_000
         var largeVolumeBytes: Int64 = 500_000_000_000
         var swapGrowthBytes: UInt64 = 2_000_000_000
         var swapWindow: TimeInterval = 600
         var longSleepBlock: TimeInterval = 30 * 60
-        var chargerDeficitAfter: TimeInterval = 60
+        var chargerDeficitAfter: TimeInterval = 180
+        var chargerDeficitPercent = 2
     }
 
     var thresholds = Thresholds()
@@ -94,6 +116,8 @@ struct InsightEngine {
     private var lastVPN: Bool?
     private var swapSamples: [(Date, UInt64)] = []
     private var blockerSince: [String: Date] = [:]
+    /// When the battery started draining on AC, and its level then.
+    private var drain: (since: Date, percent: Int)?
     private var eventCounter = 0
 
     static let maxEvents = 12
@@ -155,10 +179,11 @@ struct InsightEngine {
                 severity: .info,
                 symbol: "flame",
                 title: "\(process.name) is busy",
-                detail: "\(Format.cores(process.cpu)) cores for \(Format.duration(now.timeIntervalSince(since))). Expected during a render or export.",
+                detail: "\(Format.cores(process.cpu)) cores for \(Format.duration(now.timeIntervalSince(since))).",
                 since: since,
                 notifies: false,
-                action: .activityMonitor
+                action: .activityMonitor,
+                culprit: process.name
             ))
         }
         return insights
@@ -180,7 +205,8 @@ struct InsightEngine {
                 detail: "\(culprit) Swap is \(Format.bytes(memory.swapUsed)).".trimmingCharacters(in: .whitespaces),
                 since: since,
                 notifies: memory.pressure == .critical,
-                action: .activityMonitor
+                action: .activityMonitor,
+                culprit: topMemory?.name
             ))
         } else if memory.pressure == .normal {
             _ = sustained("memory", false, for: 0, now: now)
@@ -206,17 +232,21 @@ struct InsightEngine {
     private mutating func heatConditions(_ signals: Signals, now: Date) -> [Insight] {
         let hot = signals.thermal == .serious || signals.thermal == .critical
         guard let since = sustained("heat", hot || signals.thermal == .fair, for: hot ? 0 : 60, now: now) else { return [] }
-        let culprit = lastProcesses.max { $0.cpu < $1.cpu }
+        // Name an app only when it is big enough to be the reason.
+        let culprit = lastProcesses.filter { $0.cpu >= thresholds.heatCulpritCores * 100 }.max { $0.cpu < $1.cpu }
+        let gpuIsBusy = (signals.gpu ?? 0) >= thresholds.gpuBusy
         return [Insight(
-            // One id for both throttling levels, so serious → critical doesn't notify twice.
+            // One id for both hot levels, so serious → critical doesn't notify twice.
             id: hot ? "heat|hot" : "heat|warm",
             severity: hot ? .warning : .info,
             symbol: "thermometer.high",
-            title: hot ? "Your Mac is throttling to cool down" : "Your Mac is running warm",
-            detail: culprit.map { "\($0.name) is the busiest app (\(Format.cores($0.cpu)) cores)." },
+            title: hot ? "Your Mac is hot" : "Your Mac is running warm",
+            detail: culprit.map { "\($0.name) is using \(Format.cores($0.cpu)) cores." }
+                ?? (gpuIsBusy ? "The GPU is fully busy." : nil),
             since: since,
             notifies: hot,
-            action: .activityMonitor
+            action: .activityMonitor,
+            culprit: culprit?.name
         )]
     }
 
@@ -240,17 +270,20 @@ struct InsightEngine {
                 action: .batterySettings
             ))
         }
-        // Plugged in but the battery is still draining: the charger can't keep up.
-        let deficit = battery.isPluggedIn && !battery.isFull && (battery.flowWatts ?? 0) < -1
-        if let since = sustained("charger", deficit, for: thresholds.chargerDeficitAfter, now: now) {
-            let charger = battery.adapterWatts.map { "The \($0) W charger" } ?? "The charger"
+        // Plugged in but losing charge. macOS trades a few watts with the battery whenever it
+        // holds a charge, so wait for a real fall in the level before blaming the charger.
+        if battery.isDrainingOnAC, drain == nil { drain = (now, battery.percent) }
+        if !battery.isPluggedIn || battery.isFull || (battery.flowWatts ?? 0) > -2 { drain = nil }
+        if let drain, now.timeIntervalSince(drain.since) >= thresholds.chargerDeficitAfter,
+           drain.percent - battery.percent >= thresholds.chargerDeficitPercent {
+            let charger = battery.adapterWatts.map { "the \($0) W charger" } ?? "the charger"
             insights.append(Insight(
                 id: "charger",
                 severity: .warning,
                 symbol: "powerplug",
-                title: "\(charger) can't keep up",
-                detail: "The battery is still draining \(Format.wholeWatts(battery.flowWatts ?? 0)) while plugged in. Use a stronger charger or ease the load.",
-                since: since,
+                title: "Battery is draining on the charger",
+                detail: "Down \(drain.percent - battery.percent)% in \(Format.duration(now.timeIntervalSince(drain.since))) on \(charger).",
+                since: drain.since,
                 notifies: true,
                 action: .batterySettings
             ))
@@ -258,36 +291,49 @@ struct InsightEngine {
         return insights
     }
 
-    private func diskConditions(_ signals: Signals, now: Date) -> [Insight] {
-        (signals.volumes ?? lastVolumes ?? []).compactMap { volume in
+    private mutating func diskConditions(_ signals: Signals, now: Date) -> [Insight] {
+        let volumes = signals.volumes ?? lastVolumes ?? []
+        for key in firstSeen.keys where key.hasPrefix("pending|disk|") {
+            let id = String(key.dropFirst("pending|disk|".count))
+            if !volumes.contains(where: { $0.id == id }) { firstSeen[key] = nil }
+        }
+        return volumes.compactMap { volume in
+            let isStartup = volume.id == "/"
+            // A mounted disk image is always full. The sealed startup volume is read-only too.
+            guard isStartup || !volume.isReadOnly else { return nil }
             // The absolute floor only applies to big drives; otherwise every camera card
             // or USB stick would count as "almost full" the moment it mounts.
             let fraction = Double(volume.available) / Double(max(volume.total, 1))
             let isLarge = volume.total >= thresholds.largeVolumeBytes
-            let low = fraction < thresholds.lowDiskFraction || (isLarge && volume.available < thresholds.lowDiskBytes)
-            guard low else { return nil }
+            let wasLow = active.contains { $0.id == "disk|\(volume.id)" }
+            let lowFraction = wasLow ? thresholds.lowDiskExitFraction : thresholds.lowDiskFraction
+            let lowBytes = wasLow ? thresholds.lowDiskExitBytes : thresholds.lowDiskBytes
+            let low = fraction < lowFraction || (isLarge && volume.available < lowBytes)
+            guard let since = sustained("disk|\(volume.id)", low, for: 0, now: now) else { return nil }
             let critical = fraction < thresholds.lowDiskFraction / 2 || (isLarge && volume.available < thresholds.lowDiskBytes / 5)
+            // Cards and sticks are meant to fill up: worth a note, never an alarm.
+            let isCard = !volume.isInternal && !isLarge
             return Insight(
                 id: "disk|\(volume.id)",
-                severity: critical ? .critical : .warning,
-                symbol: "externaldrive.badge.exclamationmark",
+                severity: isCard ? .info : critical ? .critical : .warning,
+                symbol: isCard ? "externaldrive" : "externaldrive.badge.exclamationmark",
                 title: "\(volume.name) is almost full",
-                detail: "\(Format.diskBytes(volume.available)) free of \(Format.diskBytes(volume.total)).",
-                since: now,
-                notifies: true,
-                action: .storageSettings
+                detail: "\(Format.volumeDetail(volume)).",
+                since: since,
+                notifies: !isCard,
+                action: isStartup ? .storageSettings : .openVolume(volume.url)
             )
         }
     }
 
     private mutating func networkConditions(_ signals: Signals, now: Date) -> [Insight] {
-        guard let since = sustained("offline", signals.online == false, for: 5, now: now) else { return [] }
+        guard let since = sustained("offline", signals.online == false, for: thresholds.offlineAfter, now: now) else { return [] }
         return [Insight(
             id: "offline",
             severity: .critical,
             symbol: "wifi.exclamationmark",
             title: "You're offline",
-            detail: signals.transport == .none ? "No network connection." : "Connected to \(signals.transport.rawValue), but the internet isn't reachable.",
+            detail: signals.transport == .none ? "No network connection." : "macOS reports no working connection on \(signals.transport.rawValue).",
             since: since,
             notifies: true,
             action: .networkSettings
@@ -361,7 +407,7 @@ struct InsightEngine {
                 let before = Set(lastVolumes.map(\.id))
                 let after = Set(volumes.map(\.id))
                 for volume in volumes where !before.contains(volume.id) {
-                    log("\(volume.name) mounted", detail: "\(Format.diskBytes(volume.available)) free", symbol: "externaldrive.badge.plus",
+                    log("\(volume.name) mounted", detail: "\(Format.capacity(volume.available)) free", symbol: "externaldrive.badge.plus",
                         severity: .info, now: now)
                 }
                 for volume in lastVolumes where !after.contains(volume.id) {
@@ -373,10 +419,11 @@ struct InsightEngine {
     }
 
     /// Forgets half-elapsed timers, e.g. after the displays slept, so time asleep doesn't
-    /// count toward "offline for 5 s" or "kept awake for 30 min".
+    /// count toward "offline for 20 s" or "kept awake for 30 min".
     mutating func resetPending() {
         firstSeen = [:]
         blockerSince = [:]
+        drain = nil
         swapSamples = []
         lastProcesses = []
         lastBlockers = []
@@ -392,6 +439,6 @@ struct InsightEngine {
     // MARK: - Classification
 
     static func isSystemProcess(_ name: String) -> Bool {
-        ["kernel_task", "WindowServer", "launchd", "mds_stores", "mds", "mdworker_shared", "backupd"].contains(name)
+        ["kernel_task", "WindowServer", "launchd", ProcessReader.spotlight, ProcessReader.timeMachine].contains(name)
     }
 }

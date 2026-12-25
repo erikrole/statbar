@@ -45,17 +45,19 @@ struct StatBarView: View {
     // MARK: - Cards
 
     /// Every section, without the scroll view, so `--snapshot` can render it too.
+    /// With nothing expanded and no alerts, all of it fits above the footer.
     var cards: some View {
         VStack(spacing: 0) {
             FamilyHeader(title: "Monitor",
-                         subtitle: headerStatus.text,
-                         statusSymbol: headerStatus.symbol,
-                         statusColor: headerStatus.color)
+                         subtitle: verdict.text,
+                         statusSymbol: verdict.symbol,
+                         statusColor: verdict.tone.fill)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(verdict.text)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-            if !monitor.insights.isEmpty || !monitor.recentEvents.isEmpty {
-                nowCard.transition(.opacity)
-            }
+            AlertsView(alerts: monitor.alerts)
             // What you open the popover for comes first: load, then the apps behind it.
             VStack(spacing: 0) {
                 computeCard
@@ -64,6 +66,7 @@ struct StatBarView: View {
                 powerCard
                 networkCard
                 disksCard
+                notesCard
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
@@ -72,150 +75,42 @@ struct StatBarView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: monitor.recentEvents.isEmpty)
     }
 
-    /// Info-only notes don't claim the Mac needs attention; the menu bar stays quiet for them too.
-    private var headerStatus: (text: String, symbol: String, color: Color) {
-        switch monitor.attentionLevel {
-        case nil:
-            ("All quiet", "checkmark.circle", .secondary)
-        case .info?:
-            (monitor.insights.count == 1 ? "1 note" : "\(monitor.insights.count) notes", "info.circle", .secondary)
-        case .warning?:
-            ("Needs attention", "exclamationmark.circle", Tone.warning.fill)
-        case .critical?:
-            ("Critical", "exclamationmark.octagon", Tone.critical.fill)
-        }
-    }
-
-    /// What needs attention right now, most serious first, plus what just happened.
-    private var nowCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(monitor.insights) { insight in
-                InsightRow(insight: insight)
-                    .transition(.opacity)
-            }
-            if !monitor.recentEvents.isEmpty {
-                DisclosureGroup(isExpanded: $showRecentEvents) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(monitor.recentEvents) { event in
-                            HStack(alignment: .center, spacing: 8) {
-                                Image(systemName: event.symbol)
-                                    .foregroundStyle(Tone(event.severity).fill)
-                                    .frame(width: 16)
-                                    .accessibilityHidden(true)
-                                Text(event.title)
-                                    .foregroundStyle(.primary)
-                                if let detail = event.detail { Text("· \(detail)") }
-                                Spacer(minLength: 8)
-                                Text(event.since.formatted(date: .omitted, time: .shortened))
-                                    .monospacedDigit()
-                                    .fixedSize()
-                            }
-                            .lineLimit(1)
-                            .accessibilityElement(children: .combine)
-                        }
-                    }
-                    .padding(.top, 4)
-                } label: {
-                    Text("Recent · \(monitor.recentEvents.count)")
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(nowBackground)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: monitor.attentionLevel)
-    }
-
-    /// A wash only when something needs a look. A quiet Mac stays on the popover's own paper.
-    private var nowBackground: Color {
-        switch monitor.attentionLevel {
-        case .critical: Tone.critical.fill.opacity(0.10)
-        case .warning: Tone.warning.fill.opacity(0.12)
-        default: Color.clear
-        }
-    }
+    private var verdict: Verdict { monitor.verdict }
 
     private var computeCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Divider()
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 12) {
-                    computeMetric("CPU", value: Format.percent(monitor.cpu), history: monitor.cpuHistory, tint: Palette.cpu)
-                    Divider()
-                    computeMetric("GPU", value: monitor.gpu.map(Format.percent) ?? "–", history: monitor.gpuHistory, tint: Palette.gpu)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                if !monitor.coreGroups.isEmpty {
-                    Details(isExpanded: $showCoreDetails, label: "CPU cores") {
-                        ForEach(monitor.coreGroups) { group in
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(alignment: .firstTextBaseline) {
-                                    Text("\(group.name) · \(group.coreCount) cores")
-                                    Spacer(minLength: 8)
-                                    Text(Format.percent(group.load)).monospacedDigit()
-                                }
-                                CoreBars(loads: group.coreLoads)
-                            }
-                        }
+        CardSection {
+            HStack(spacing: 12) {
+                computeMetric("CPU", value: Format.percent(monitor.cpu), history: monitor.cpuHistory, tint: Palette.cpu)
+                Divider()
+                computeMetric("GPU", value: monitor.gpu.map(Format.percent) ?? "–", history: monitor.gpuHistory, tint: Palette.gpu)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Expandable(isExpanded: $showCoreDetails, title: "Cores and heat", isSubordinate: true) {
+                HStack(spacing: 0) {
+                    Text(monitor.thermalLabel).foregroundStyle(thermalTone.text)
+                    if let fans = Format.fanSummary(speeds: monitor.fanSpeeds, maximums: monitor.fanMaximums) {
+                        Text(" · \(fans)")
                     }
                 }
-                heatLine
-            }
-            .padding(.vertical, 12)
-        }
-    }
-
-    /// Heat is usually "Cool", so it rides along with the load it comes from
-    /// instead of taking a section of its own.
-    private var heatLine: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Image(systemName: "thermometer.medium")
-                .accessibilityHidden(true)
-            Text("Heat")
-            Text(monitor.thermalLabel)
-                .fontWeight(.medium)
-                .foregroundStyle(thermalTone.text)
-                .fixedSize()
-                .layoutPriority(1)
-            Spacer(minLength: 8)
-            // The thermal state always wins the width; fans shorten, then step aside.
-            ViewThatFits(in: .horizontal) {
-                fanReadings(compact: false)
-                fanReadings(compact: true)
-                EmptyView()
-            }
-        }
-        .font(.caption.monospacedDigit())
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private func fanReadings(compact: Bool) -> some View {
-        if monitor.fanSpeeds.isEmpty {
-            Text(monitor.hasReadFans ? "No fan readings" : "Reading fans…")
-                .fixedSize()
-        } else if compact {
-            Text("Fans " + monitor.fanSpeeds.map { Format.rpm($0) }.joined(separator: " · "))
-                .fixedSize()
-        } else {
-            HStack(spacing: 8) {
-                // Fixed columns, so "Off" becoming "1858 rpm" doesn't push its neighbour.
+            } details: {
+                ForEach(monitor.coreGroups) { group in
+                    VStack(alignment: .leading, spacing: 4) {
+                        StatRow("\(group.name) · \(group.coreCount) cores", Format.percent(group.load))
+                        CoreBars(loads: group.coreLoads)
+                    }
+                }
                 ForEach(Array(monitor.fanSpeeds.enumerated()), id: \.offset) { index, rpm in
-                    Text(Format.fanReading(rpm, index: index, count: monitor.fanSpeeds.count))
-                        .frame(minWidth: 84, alignment: .trailing)
-                        .fixedSize()
+                    StatRow(monitor.fanSpeeds.count > 1 ? "Fan \(index + 1)" : "Fan", Format.rpm(rpm))
+                }
+                if monitor.fanSpeeds.isEmpty {
+                    StatRow("Fans", monitor.hasReadFans ? "No readings" : "Reading…")
                 }
             }
         }
     }
 
     private func computeMetric(_ title: String, value: String, history: [Double], tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 Text(title)
                 Spacer(minLength: 4)
@@ -237,19 +132,11 @@ struct StatBarView: View {
     }
 
     private var processesCard: some View {
-        VStack(spacing: 0) {
-            Divider()
-            Card(title: "Top apps", value: nil) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(topProcesses) { process in
-                        processRow(process)
-                    }
-                }
-                .font(.caption)
-                if monitor.processes.isEmpty {
-                    Text("Reading…").font(.caption).foregroundStyle(.secondary)
-                }
-            } accessory: {
+        let apps = RunningApps.byName()
+        return CardSection {
+            HStack(spacing: 8) {
+                SectionTitle("Top apps")
+                Spacer(minLength: 8)
                 if !isSnapshot {
                     Picker("Sort", selection: $processSort) {
                         ForEach(ProcessSort.allCases) { Text($0.label).tag($0) }
@@ -261,56 +148,48 @@ struct StatBarView: View {
                     .help("Sort by CPU cores or memory")
                 }
             }
+            VStack(spacing: 0) {
+                ForEach(Array(topProcesses.enumerated()), id: \.element.id) { index, process in
+                    ProcessRow(process: process, value: processValue(process, isFirst: index == 0),
+                               spokenValue: processSort == .cpu ? "\(Format.processCores(process.cpu)) cores" : Format.bytes(process.memory),
+                               app: apps[process.name])
+                }
+            }
+            if monitor.processes.isEmpty {
+                Text("Reading…").font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 
-    private func processRow(_ process: ProcessUsage) -> some View {
-        let value = processSort == .cpu ? Format.processCores(process.cpu) : Format.bytes(process.memory)
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(process.name)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            if process.count > 1 {
-                Text("×\(process.count)")
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-            }
-            Spacer(minLength: 8)
-            Text(value)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .fixedSize()
-                .layoutPriority(1)
-        }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(process.name), \(processSort == .cpu ? "\(value) cores" : value)")
-        .contextMenu { ProcessMenu(name: process.name) }
+    /// The first row carries the unit, so the column explains itself.
+    private func processValue(_ process: ProcessUsage, isFirst: Bool) -> String {
+        guard processSort == .cpu else { return Format.bytes(process.memory) }
+        let cores = Format.processCores(process.cpu)
+        return isFirst ? "\(cores) cores" : cores
     }
 
     private var topProcesses: [ProcessUsage] {
         let sorted = processSort == .cpu
             ? monitor.processes.sorted { $0.cpu > $1.cpu }
             : monitor.processes.sorted { $0.memory > $1.memory }
-        return Array(sorted.prefix(6))
+        return Array(sorted.prefix(5))
     }
 
     @ViewBuilder
     private var memoryCard: some View {
         if let memory = monitor.memory {
             let tone = Tone(memory.pressure)
-            VStack(spacing: 0) {
-                Divider()
-                Card(title: "Memory", value: memory.pressure.label, tone: tone) {
-                    UsageBar(fraction: memory.usedFraction, tint: tone.fill)
-                    Details(isExpanded: $showMemoryDetails, label: "\(Format.gigabytes(memory.used)) of \(Format.gigabytes(memory.total)) used") {
-                        Sparkline(values: monitor.memoryHistory, tint: tone.fill, height: 28)
-                        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
-                            StatRow("Compressed", Format.bytes(memory.compressed))
-                            StatRow("Cached files", Format.bytes(memory.cached))
-                            StatRow("Swap", memory.swapTotal == 0 ? "None" : "\(Format.bytes(memory.swapUsed)) of \(Format.bytes(memory.swapTotal))")
-                        }
+            CardSection {
+                Expandable(isExpanded: $showMemoryDetails, title: "Memory") {
+                    HStack(spacing: 0) {
+                        Text("\(Format.gigabytes(memory.used).replacingOccurrences(of: " GB", with: "")) of \(Format.gigabytes(memory.total)) · ")
+                        Text(memory.pressure.label).foregroundStyle(tone.text)
                     }
+                } details: {
+                    Sparkline(values: monitor.memoryHistory, tint: tone.fill, height: 28)
+                    StatRow("Compressed", Format.bytes(memory.compressed))
+                    StatRow("Cached files", Format.bytes(memory.cached))
+                    StatRow("Swap", memory.swapTotal == 0 ? "None" : "\(Format.bytes(memory.swapUsed)) of \(Format.bytes(memory.swapTotal))")
                 }
             }
         }
@@ -319,46 +198,37 @@ struct StatBarView: View {
     @ViewBuilder
     private var powerCard: some View {
         if let battery = monitor.battery {
-            let tone = batteryTone(battery)
-            VStack(spacing: 0) {
-                Divider()
-                Card(
-                    title: "Power",
-                    value: "\(battery.percent)%",
-                    tone: tone,
-                    symbol: batterySymbol(battery)
-                ) {
-                    UsageBar(fraction: Double(battery.percent) / 100, tint: tone.fill)
-                    Details(isExpanded: $showPowerDetails, label: [battery.stateLabel, battery.remainingLabel].compactMap { $0 }.joined(separator: " · ")) {
-                        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
-                            if let flow = battery.flowWatts, flow.isFinite, abs(flow) >= 0.1 {
-                                StatRow(flow > 0 ? "Into battery" : "Drawing", Format.watts(flow))
-                            }
-                            if let adapter = battery.adapterWatts {
-                                StatRow("Charger", "\(adapter) W")
-                            }
-                            if let health = battery.health {
-                                StatRow("Health", "\(Format.percent(health))\(battery.cycleCount.map { " · \($0) cycles" } ?? "")")
-                            }
-                        }
-                        if !monitor.sleepBlockers.isEmpty {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Keeping your Mac awake")
-                                    .font(.caption.weight(.medium))
-                                sleepBlockerList
-                            }
+            CardSection {
+                Expandable(isExpanded: $showPowerDetails, title: "Power", symbol: batterySymbol(battery)) {
+                    HStack(spacing: 0) {
+                        Text("\(battery.percent)%").foregroundStyle(batteryTone.text)
+                        Text(" · " + [battery.stateLabel, battery.remainingLabel].compactMap { $0 }.joined(separator: " · "))
+                    }
+                } details: {
+                    if let flow = battery.flowWatts, flow.isFinite, abs(flow) >= 0.1 {
+                        StatRow(flow > 0 ? "Into battery" : "From battery", Format.watts(flow))
+                    }
+                    if let adapter = battery.adapterWatts {
+                        StatRow("Charger", "\(adapter) W")
+                    }
+                    if let health = battery.health {
+                        StatRow("Health", "\(Format.percent(health))\(battery.cycleCount.map { " · \($0) cycles" } ?? "")")
+                    }
+                    if !monitor.sleepBlockers.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Keeping your Mac awake").fontWeight(.medium)
+                            sleepBlockerList
                         }
                     }
                 }
             }
         } else if !monitor.sleepBlockers.isEmpty {
             // Desktops have no battery, but what keeps them awake still matters.
-            VStack(spacing: 0) {
-                Divider()
-                Card(title: "Keeping your Mac awake", value: "\(monitor.sleepBlockers.count)", symbol: "moon.zzz") {
+            CardSection {
+                Expandable(isExpanded: $showPowerDetails, title: "Keeping your Mac awake", symbol: "moon.zzz") {
+                    Text("\(monitor.sleepBlockers.count)")
+                } details: {
                     sleepBlockerList
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -377,7 +247,7 @@ struct StatBarView: View {
     private var networkCard: some View {
         let network = monitor.network
         let status: (String, Tone) = switch monitor.internetReachable {
-        case .some(true): ("Online", .healthy)
+        case .some(true): ("Connected", .healthy)
         case .some(false): ("Offline", .critical)
         case .none: ("Checking", .neutral)
         }
@@ -386,35 +256,29 @@ struct StatBarView: View {
         let peakDown = monitor.downloadHistory.max() ?? 0
         let peakUp = monitor.uploadHistory.max() ?? 0
         let scale = max(peakDown, peakUp, 100_000)
-        return VStack(spacing: 0) {
-            Divider()
-            Card(title: "Network", value: status.0, tone: status.1, symbol: network.transport.symbolName) {
+        return CardSection {
+            Expandable(isExpanded: $showNetworkDetails, title: "Network", symbol: network.transport.symbolName) {
+                Text(status.0).foregroundStyle(status.1.text)
+            } always: {
                 HStack(spacing: 12) {
                     RateGraph(label: "Download", rate: monitor.downloadRate, values: monitor.downloadHistory, scale: scale, tint: Palette.download, symbol: "arrow.down")
                     RateGraph(label: "Upload", rate: monitor.uploadRate, values: monitor.uploadHistory, scale: scale, tint: Palette.upload, symbol: "arrow.up")
                 }
+            } details: {
                 if network.interfaceName == nil {
                     Text("No network connection")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 } else {
-                    Details(isExpanded: $showNetworkDetails, label: network.displayName ?? network.transport.rawValue) {
-                        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
-                            if let speed = network.linkSpeedBitsPerSecond { StatRow("Link speed", Format.linkSpeed(speed)) }
-                            if let address = network.localAddress { StatRow("IP address", address) }
-                            if let router = network.routerAddress { StatRow("Router", router) }
-                            if SystemNetworkReader.isGlobalProtectInstalled {
-                                let vpnStatus = monitor.vpnStatusKnown
-                                    ? (network.vpnTunnel == nil ? "GlobalProtect off" : "GlobalProtect connected")
-                                    : "Checking GlobalProtect"
-                                StatRow("VPN", vpnStatus)
-                            }
-                            StatRow("Peak, 2 min", "↓ \(Format.rate(peakDown)) · ↑ \(Format.rate(peakUp))")
-                            if let since = monitor.connectedSince {
-                                StatRow("Since \(since.formatted(date: .omitted, time: .shortened))",
-                                        "↓ \(Format.transferred(monitor.sessionDownloadBytes)) · ↑ \(Format.transferred(monitor.sessionUploadBytes))")
-                            }
-                        }
+                    StatRow("Connection", network.displayName ?? network.transport.rawValue)
+                    if let speed = network.linkSpeedBitsPerSecond { StatRow("Link speed", Format.linkSpeed(speed)) }
+                    if let address = network.localAddress { StatRow("IP address", address) }
+                    if let router = network.routerAddress { StatRow("Router", router) }
+                    if SystemNetworkReader.isGlobalProtectInstalled {
+                        StatRow("GlobalProtect", monitor.vpnStatusKnown ? (network.vpnTunnel == nil ? "Off" : "Connected") : "Checking")
+                    }
+                    StatRow("Peak, 2 min", "↓ \(Format.rate(peakDown)) · ↑ \(Format.rate(peakUp))")
+                    if let since = monitor.connectedSince {
+                        StatRow("Since \(since.formatted(date: .omitted, time: .shortened))",
+                                "↓ \(Format.transferred(monitor.sessionDownloadBytes)) · ↑ \(Format.transferred(monitor.sessionUploadBytes))")
                     }
                 }
             }
@@ -424,69 +288,84 @@ struct StatBarView: View {
     private var disksCard: some View {
         let shown = Array(monitor.volumes.prefix(Self.visibleVolumes))
         let more = Array(monitor.volumes.dropFirst(Self.visibleVolumes))
-        return VStack(spacing: 0) {
-            Divider()
-            Card(title: "Disks", value: nil) {
-                ForEach(shown) { volume in
-                    volumeRow(volume)
-                }
-                if !more.isEmpty {
-                    Details(isExpanded: $showAllVolumes, label: "\(more.count) more") {
-                        ForEach(more) { volume in
-                            volumeRow(volume)
-                        }
+        return CardSection {
+            HStack(spacing: 8) {
+                SectionTitle("Disks")
+                Spacer(minLength: 8)
+                // Words, not arrows: the network section already uses arrows for down/up.
+                Text("Read \(Format.rate(monitor.readRate)) · Write \(Format.rate(monitor.writeRate))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            VStack(spacing: 0) {
+                ForEach(shown) { volumeRow($0) }
+            }
+            if !more.isEmpty {
+                Expandable(isExpanded: $showAllVolumes, title: "\(more.count) more", isSubordinate: true) {
+                    EmptyView()
+                } details: {
+                    VStack(spacing: 0) {
+                        ForEach(more) { volumeRow($0) }
                     }
                 }
-            } accessory: {
-                // Words, not arrows: the network card already uses arrows for down/up.
-                HStack(spacing: 8) {
-                    Text("Read \(Format.rate(monitor.readRate))")
-                        .frame(minWidth: 88, alignment: .trailing)
-                    Text("Write \(Format.rate(monitor.writeRate))")
-                        .frame(minWidth: 96, alignment: .trailing)
-                }
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .accessibilityElement(children: .combine)
             }
         }
     }
 
     private func volumeRow(_ volume: VolumeInfo) -> some View {
-        // Same verdict as the alert list, which judges the kernel's free-space figure.
-        let tone = monitor.insights.first { $0.id == "disk|\(volume.id)" }.map { Tone($0.severity) }
-        let free = "\(Format.diskBytes(volume.available)) free"
-        return Button {
+        // Same verdict as the alert list. A filling camera card is only a note, so it stays teal.
+        let severity = monitor.alerts.first { $0.id == "disk|\(volume.id)" }?.severity
+        let tone = severity.map { Tone($0) }
+        return HoverRow {
             NSWorkspace.shared.open(volume.url)
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .center, spacing: 8) {
-                    Image(systemName: volume.isInternal ? "internaldrive" : "externaldrive")
+            HStack(alignment: .center, spacing: 8) {
+                Text(volume.name)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let now = Format.volumeFreeNow(volume) {
+                    Text(now)
                         .foregroundStyle(.secondary)
-                    Text(volume.name)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 8)
-                    Text(free)
-                        .monospacedDigit()
-                        .foregroundStyle(tone?.text ?? .secondary)
                         .fixedSize()
-                        .layoutPriority(1)
                 }
-                .font(.caption)
+                Spacer(minLength: 8)
                 UsageBar(fraction: volume.usedFraction, tint: tone?.fill ?? Palette.disk)
+                    .frame(width: 64)
+                Text("\(Format.capacity(volume.available)) free")
+                    .monospacedDigit()
+                    .foregroundStyle(tone?.text ?? .secondary)
+                    .fixedSize()
+                    .frame(minWidth: 68, alignment: .trailing)
+                    .layoutPriority(1)
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .help("Open \(volume.name)")
-        .accessibilityLabel("\(volume.name), \(free), \(Format.percent(volume.usedFraction)) used")
+        .help("Open \(volume.name). \(Format.volumeExplanation(volume)).")
+        .accessibilityLabel("\(volume.name), \(Format.volumeDetail(volume)), \(Format.percent(volume.usedFraction)) used")
         .accessibilityHint("Opens in Finder")
         .contextMenu {
             Button("Open in Finder") { NSWorkspace.shared.open(volume.url) }
             if !volume.isInternal {
                 Button("Eject \(volume.name)") { Self.eject(volume.url) }
+            }
+        }
+    }
+
+    /// Notes and past events, kept below the readings: worth knowing, not worth interrupting for.
+    @ViewBuilder
+    private var notesCard: some View {
+        let notes = monitor.notes
+        let events = monitor.recentEvents
+        if !notes.isEmpty || !events.isEmpty {
+            let title = [notes.isEmpty ? nil : (notes.count == 1 ? "1 note" : "\(notes.count) notes"),
+                         events.isEmpty ? nil : "\(events.count) recent"].compactMap { $0 }.joined(separator: " · ")
+            CardSection {
+                Expandable(isExpanded: $showRecentEvents, title: title, isSubordinate: true) {
+                    EmptyView()
+                } details: {
+                    ForEach(notes) { NoteRow(insight: $0) }
+                    ForEach(events) { NoteRow(insight: $0, showsTime: true) }
+                }
             }
         }
     }
@@ -499,7 +378,7 @@ struct StatBarView: View {
         }
     }
 
-    private var footer: some View {
+    var footer: some View {
         HStack {
             Button("Activity Monitor") {
                 NSWorkspace.shared.open(Insight.Action.activityMonitor.url)
@@ -562,9 +441,9 @@ struct StatBarView: View {
         .padding(.vertical, 12)
     }
 
-    /// Same verdict as the alert list (20% low, 10% critical, with hysteresis).
-    private func batteryTone(_ battery: BatterySnapshot) -> Tone {
-        monitor.insights.first { $0.id.hasPrefix("battery|") }.map { Tone($0.severity) } ?? .healthy
+    /// Same verdict as the alert list: low, critical, or losing charge on the charger.
+    private var batteryTone: Tone {
+        monitor.alerts.first { $0.id.hasPrefix("battery|") || $0.id == "charger" }.map { Tone($0.severity) } ?? .healthy
     }
 
     private func batterySymbol(_ battery: BatterySnapshot) -> String {
@@ -578,7 +457,7 @@ struct StatBarView: View {
         }
     }
 
-    /// Same verdict as the alert list: warm is a note, throttling a warning.
+    /// Same verdict as the alert list: warm is a note, hot a warning.
     private var thermalTone: Tone {
         monitor.insights.first { $0.id.hasPrefix("heat|") }.map { Tone($0.severity) } ?? .neutral
     }
@@ -648,146 +527,135 @@ enum Tone: Equatable {
 
 // MARK: - Building blocks
 
-/// One reading. Sections sit on the popover background with a hairline between them,
-/// rather than a stack of filled, rounded cards.
-private struct Card<Content: View, Accessory: View>: View {
-    let title: String
-    let value: String?
-    var tone: Tone = .neutral
-    var symbol: String?
+/// One group of readings. Sections sit on the popover background with a hairline between
+/// them, rather than a stack of filled, rounded cards.
+private struct CardSection<Content: View>: View {
     @ViewBuilder let content: Content
-    @ViewBuilder let accessory: Accessory
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                if let symbol {
-                    Image(systemName: symbol)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .symbolRenderingMode(.monochrome)
-                        .accessibilityHidden(true)
-                }
-                Spacer(minLength: 8)
-                accessory
-                if let value {
-                    Text(value)
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(tone.text)
-                        .fixedSize()
-                }
-            }
-            content
-        }
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-extension Card where Accessory == EmptyView {
-    init(title: String, value: String?, tone: Tone = .neutral, symbol: String? = nil,
-         @ViewBuilder content: () -> Content) {
-        self.init(title: title, value: value, tone: tone, symbol: symbol, content: content) { EmptyView() }
-    }
-}
-
-private struct Details<Content: View>: View {
-    @Binding var isExpanded: Bool
-    let label: String
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
-            // Built only while open: collapsed sections cost nothing on each sample.
-            if isExpanded {
-                VStack(alignment: .leading, spacing: 8) {
-                    content()
-                }
+        VStack(spacing: 0) {
+            Divider()
+            VStack(alignment: .leading, spacing: 4) { content }
+                .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 8)
-            }
-        } label: {
-            Text(label)
-                .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .transition(.opacity)
     }
 }
 
-private struct InsightRow: View {
-    let insight: Insight
+private struct SectionTitle: View {
+    let title: String
+    init(_ title: String) { self.title = title }
 
     var body: some View {
-        if let action = insight.action {
-            Button {
-                NSWorkspace.shared.open(action.url)
-            } label: {
-                row(showsChevron: true)
-            }
-            .buttonStyle(.plain)
-            .help(action.title)
-            .accessibilityHint(action.title)
-        } else {
-            row(showsChevron: false)
-        }
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
     }
+}
 
-    private func row(showsChevron: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: insight.symbol)
-                .foregroundStyle(Tone(insight.severity).fill)
-                .symbolRenderingMode(.monochrome)
-                .frame(width: 16, alignment: .center)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(insight.title)
-                    .font(.subheadline.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                if let detail = insight.detail {
-                    Text(detail)
-                        .font(.caption)
+/// A title, its summary on the right, and details that open underneath. The whole line is
+/// the control (a system disclosure group on the Mac opens only from its triangle), and
+/// details are built only while open, so collapsed sections cost nothing on each sample.
+private struct Expandable<Summary: View, Always: View, Details: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var isExpanded: Bool
+    let title: String
+    var symbol: String?
+    /// A line inside a section, rather than the section's own title.
+    var isSubordinate = false
+    @ViewBuilder let summary: Summary
+    /// Shown between the title and the details, open or closed.
+    @ViewBuilder let always: Always
+    @ViewBuilder let details: () -> Details
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HoverRow(action: toggle) {
+                HStack(alignment: .center, spacing: 6) {
+                    Text(title)
+                        .font(isSubordinate ? .caption : .subheadline.weight(.semibold))
+                        .foregroundStyle(isSubordinate ? .secondary : .primary)
+                        .fixedSize()
+                    if let symbol {
+                        Image(systemName: symbol)
+                            .foregroundStyle(.secondary)
+                            .symbolRenderingMode(.monochrome)
+                            .accessibilityHidden(true)
+                    }
+                    Image(systemName: "chevron.right")
+                        .imageScale(.small)
+                        .fontWeight(.semibold)
                         .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 4)
+                    summary
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
-            Spacer(minLength: 0)
-            if showsChevron {
-                Image(systemName: "chevron.right")
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityHint(isExpanded ? "Hides details" : "Shows details")
+            always
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 6) { details() }
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
             }
         }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+    }
+
+    private func toggle() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { isExpanded.toggle() }
     }
 }
 
-/// Right-click actions for a Top apps row. Rows are grouped by app name, so actions are
-/// offered only when the name resolves to a running, regular app; never a raw signal.
-private struct ProcessMenu: View {
-    let name: String
+extension Expandable where Always == EmptyView {
+    init(isExpanded: Binding<Bool>, title: String, symbol: String? = nil, isSubordinate: Bool = false,
+         @ViewBuilder summary: () -> Summary, @ViewBuilder details: @escaping () -> Details) {
+        self.init(isExpanded: isExpanded, title: title, symbol: symbol, isSubordinate: isSubordinate,
+                  summary: summary, always: { EmptyView() }, details: details)
+    }
+}
 
-    var body: some View {
-        if let app = Self.runningApp(named: name) {
-            Button("Show \(name)") { app.activate() }
-            Divider()
-            Button("Quit \(name)") { app.terminate() }
-            Button("Force Quit \(name)") { app.forceTerminate() }
-            Divider()
-        }
-        Button("Open Activity Monitor") { NSWorkspace.shared.open(Insight.Action.activityMonitor.url) }
+/// A clickable line with a hover highlight that reaches a little past the text.
+struct HoverRow<Label: View>: View {
+    @State private var isHovered = false
+    var isEnabled = true
+    let action: () -> Void
+    @ViewBuilder let label: Label
+
+    init(isEnabled: Bool = true, action: @escaping () -> Void, @ViewBuilder label: () -> Label) {
+        self.isEnabled = isEnabled
+        self.action = action
+        self.label = label()
     }
 
-    static func runningApp(named name: String) -> NSRunningApplication? {
-        NSWorkspace.shared.runningApplications.first { app in
-            app.activationPolicy == .regular
-                && app.processIdentifier != ProcessInfo.processInfo.processIdentifier
-                && (app.bundleURL?.deletingPathExtension().lastPathComponent == name || app.localizedName == name)
+    var body: some View {
+        if isEnabled {
+            Button(action: action) { line }
+                .buttonStyle(.plain)
+                .onHover { isHovered = $0 }
+        } else {
+            line
         }
+    }
+
+    private var line: some View {
+        label
+            .font(.caption)
+            .frame(maxWidth: .infinity, minHeight: 17, alignment: .leading)
+            .contentShape(Rectangle())
+            .background {
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color.primary.opacity(isHovered ? 0.08 : 0))
+                    .padding(.horizontal, -6)
+            }
     }
 }
 
@@ -801,12 +669,15 @@ private struct StatRow: View {
     }
 
     var body: some View {
-        GridRow {
-            Text(label).foregroundStyle(.secondary)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label)
+            Spacer(minLength: 8)
             Text(value)
                 .monospacedDigit()
-                .gridColumnAlignment(.trailing)
+                .foregroundStyle(.primary)
+                .textSelection(.enabled)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -866,7 +737,7 @@ private struct RateGraph: View {
                 .foregroundStyle(.secondary)
                 .symbolRenderingMode(.monochrome)
                 .accessibilityLabel("\(label) \(Format.rate(rate))")
-            Sparkline(values: values.map { $0 / scale }, tint: tint, height: 28)
+            Sparkline(values: values.map { $0 / scale }, tint: tint, height: 20)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

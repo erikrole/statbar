@@ -42,11 +42,15 @@ final class StatMonitor {
     private(set) var readRate: Double = 0
     private(set) var writeRate: Double = 0
     private(set) var fanSpeeds: [Double] = []
+    private(set) var fanMaximums: [Double] = []
     /// True after the SMC has been asked at least once. The heat section uses this to
     /// tell "still reading" from "this Mac has no fan data".
     private(set) var hasReadFans = false
     private(set) var thermalState: ProcessInfo.ThermalState = .nominal
     private(set) var processes: [ProcessUsage] = []
+    /// True while the list is `ps`'s own long-running averages, shown so the popover isn't
+    /// empty in the moment after launch or wake. Alerts never judge those.
+    private(set) var processesAreProvisional = false
 
     // Attention
     private(set) var insights: [Insight] = []
@@ -83,6 +87,19 @@ final class StatMonitor {
     private var hasDetail = false
     private var notificationSchedule = NotificationSchedule()
     var attentionLevel: Insight.Severity? { insights.map(\.severity).max() }
+    /// Warnings and worse, most serious first.
+    var alerts: [Insight] { insights.filter { $0.severity >= .warning } }
+    var notes: [Insight] { insights.filter { $0.severity == .info } }
+
+    var verdict: Verdict {
+        func recent(_ history: [Double]) -> Double? {
+            let samples = history.suffix(Verdict.window)
+            return samples.isEmpty ? nil : samples.reduce(0, +) / Double(samples.count)
+        }
+        return Verdict.make(attention: attentionLevel, noteCount: notes.count, thermal: thermalState,
+                            cpu: recent(cpuHistory) ?? 0, gpu: gpu == nil ? nil : recent(gpuHistory),
+                            coreCount: coreGroups.map(\.coreCount).reduce(0, +), processes: processes)
+    }
 
     // Power (formerly PowerBar)
     private(set) var battery: BatterySnapshot?
@@ -126,26 +143,39 @@ final class StatMonitor {
     private var isPopoverVisible = false
     private var detailRound = 0
     private var hasBattery = true
-    /// Kernel free-space figures that the disk alerts use.
-    private var alertVolumes: [VolumeInfo] = []
     private var tickCount = 0
     private var quickSampler = QuickProcessSampler()
+    private var capacity = CapacityCache()
+    /// The popover opened: refresh the app list now, not at the next ten-second turn.
+    private var wantsProcesses = false
+    /// The popover opened while a detail read was running: read again when it returns.
+    private var detailIsQueued = false
     private var detailsInterface: String?
     private(set) var vpnStatusKnown = false
     private var isPaused = false
     private var isStarted = false
     private let detailReader: DetailReader
 
-    typealias DetailReader = @Sendable (Bool, Bool, QuickProcessSampler) async -> DetailSnapshot?
+    typealias DetailReader = @Sendable (DetailRequest) async -> DetailSnapshot?
+
+    struct DetailRequest: Sendable {
+        var popoverVisible: Bool
+        var refreshProcesses: Bool
+        /// Nothing is listed yet, so `ps`'s averages are better than an empty list.
+        var needsAnyProcesses: Bool
+        var sampler: QuickProcessSampler
+        var capacity: CapacityCache
+    }
 
     struct DetailSnapshot: Sendable {
         var volumes: [VolumeInfo] = []
-        var alertVolumes: [VolumeInfo] = []
         var totals: (read: UInt64, write: UInt64) = (0, 0)
         var totalsAt = Date()
         var blockers: [SleepBlocker] = []
         var processes: [ProcessUsage]?
+        var processesAreProvisional = false
         var sampler: QuickProcessSampler?
+        var capacity: CapacityCache?
     }
 
     init(detailReader: @escaping DetailReader = StatMonitor.readDetail) {
@@ -195,6 +225,8 @@ final class StatMonitor {
         isPopoverVisible = visible
         if visible && !isPaused {
             lastIO = nil
+            wantsProcesses = true
+            detailIsQueued = detailTask != nil
             sampleDetail()
         }
     }
@@ -227,8 +259,8 @@ final class StatMonitor {
         signals.interfaceName = network.interfaceName
         signals.vpnConnected = vpnStatusKnown ? network.vpnTunnel != nil : nil
         if hasDetail {
-            signals.processes = processes
-            signals.volumes = alertVolumes
+            if !processesAreProvisional { signals.processes = processes }
+            signals.volumes = volumes
             signals.sleepBlockers = sleepBlockers
         }
         let fresh = engine.update(signals)
@@ -393,6 +425,7 @@ final class StatMonitor {
     private func readFansIfNeeded() {
         guard Self.shouldReadFans(popoverVisible: isPopoverVisible, hasReadFans: hasReadFans) else { return }
         fanSpeeds = fans?.speeds() ?? []
+        if !hasReadFans { fanMaximums = fans?.maximums() ?? [] }
         hasReadFans = true
     }
 
@@ -445,41 +478,51 @@ final class StatMonitor {
         // a slow round is skipped rather than piled up.
         detailRound &+= 1
         let round = detailRound
-        // With the popover open: Finder-accurate free space and the full `ps` list.
-        // In the background: the cheaper kernel mount table and libproc.
-        let thorough = isPopoverVisible
-        // `ps` costs ~55 ms, so even with the popover open the app list refreshes every 10 s.
-        let refreshProcesses = !thorough || !hasDetail || processes.isEmpty || tickCount % 5 == 0
-        let sampler = quickSampler
+        detailIsQueued = false
+        // Both modes read the same sources, so opening the popover never changes a figure.
+        // Open, it also asks `ps` (~55 ms) about other users' processes, every 10 s.
+        let request = DetailRequest(
+            popoverVisible: isPopoverVisible,
+            refreshProcesses: !isPopoverVisible || wantsProcesses || !hasDetail || processes.isEmpty
+                || processesAreProvisional || tickCount % 5 == 0,
+            needsAnyProcesses: isPopoverVisible && processes.isEmpty,
+            sampler: quickSampler,
+            capacity: capacity
+        )
         let reader = detailReader
         detailTask = Task.detached(priority: .utility) { [weak self] in
-            let snapshot = await reader(thorough, refreshProcesses, sampler)
+            let snapshot = await reader(request)
             let cancelled = Task.isCancelled
             await self?.completeDetail(round: round, snapshot: cancelled ? nil : snapshot)
         }
     }
 
-    nonisolated private static func readDetail(thorough: Bool, refreshProcesses: Bool, sampler: QuickProcessSampler) async -> DetailSnapshot? {
+    nonisolated private static func readDetail(_ request: DetailRequest) async -> DetailSnapshot? {
         guard !Task.isCancelled else { return nil }
         return autoreleasepool {
-            var sampler = sampler
+            var request = request
+            let mounted = DiskReader.quickVolumes()
             guard !Task.isCancelled else { return nil }
-            // Alerts always judge free space from the kernel figure, so opening the popover
-            // (which shows Finder's figure, including purgeable space) can't flip them.
-            let quick = DiskReader.quickVolumes()
-            guard !Task.isCancelled else { return nil }
-            let volumes = thorough ? DiskReader.volumes() : quick
+            let volumes = request.capacity.apply(to: mounted, maxAge: request.popoverVisible ? 30 : 300)
             guard !Task.isCancelled else { return nil }
             let totals = DiskReader.ioTotals()
             let totalsAt = Date()
             let blockers = PowerReader.sleepBlockers()
             guard !Task.isCancelled else { return nil }
             var processes: [ProcessUsage]?
-            if refreshProcesses {
-                processes = thorough ? ProcessReader.sample() : sampler.sample()
+            var isProvisional = false
+            if request.refreshProcesses {
+                processes = request.sampler.sample(minimumInterval: QuickProcessSampler.minimumInterval)
+                if let mine = processes, request.popoverVisible {
+                    processes = ProcessReader.merge(mine, ProcessReader.sample(excluding: request.sampler.coveredPIDs))
+                } else if processes == nil, request.needsAnyProcesses {
+                    processes = ProcessReader.sample()
+                    isProvisional = true
+                }
             }
-            return DetailSnapshot(volumes: volumes, alertVolumes: quick, totals: totals, totalsAt: totalsAt,
-                                  blockers: blockers, processes: processes, sampler: thorough ? nil : sampler)
+            return DetailSnapshot(volumes: volumes, totals: totals, totalsAt: totalsAt, blockers: blockers,
+                                  processes: processes, processesAreProvisional: isProvisional,
+                                  sampler: request.sampler, capacity: request.capacity)
         }
     }
 
@@ -492,16 +535,25 @@ final class StatMonitor {
         guard let snapshot else { return }
         if let sampler = snapshot.sampler { quickSampler = sampler }
         hasDetail = true
+        if let capacity = snapshot.capacity { self.capacity = capacity }
         volumes = snapshot.volumes
-        alertVolumes = snapshot.alertVolumes
-        if let lastIO {
-            let elapsed = max(snapshot.totalsAt.timeIntervalSince(lastIO.at), 0.5)
-            readRate = counterRate(from: lastIO.read, to: snapshot.totals.read, over: elapsed)
-            writeRate = counterRate(from: lastIO.write, to: snapshot.totals.write, over: elapsed)
+        if let last = lastIO, snapshot.totalsAt.timeIntervalSince(last.at) < 0.5 {
+            // Two rounds back to back: too short to measure, so keep the earlier baseline.
+        } else {
+            if let lastIO {
+                let elapsed = snapshot.totalsAt.timeIntervalSince(lastIO.at)
+                readRate = counterRate(from: lastIO.read, to: snapshot.totals.read, over: elapsed)
+                writeRate = counterRate(from: lastIO.write, to: snapshot.totals.write, over: elapsed)
+            }
+            lastIO = (snapshot.totals.read, snapshot.totals.write, snapshot.totalsAt)
         }
-        lastIO = (snapshot.totals.read, snapshot.totals.write, snapshot.totalsAt)
         sleepBlockers = snapshot.blockers
-        if let processes = snapshot.processes { self.processes = processes }
+        if let processes = snapshot.processes {
+            self.processes = processes
+            processesAreProvisional = snapshot.processesAreProvisional
+            if !processesAreProvisional { wantsProcesses = false }
+        }
+        if detailIsQueued { sampleDetail() }
     }
 
     /// Stops sampling while the displays sleep, so StatBar costs nothing overnight.
@@ -513,6 +565,7 @@ final class StatMonitor {
             samplingTask = nil
             stopPathMonitoring()
             detailTask?.cancel()
+            detailIsQueued = false
             detailRound &+= 1
         } else {
             resetSamplingBaselines()
@@ -538,6 +591,9 @@ final class StatMonitor {
         uploadRate = 0
         cpuReader.reset()
         quickSampler = QuickProcessSampler()
+        // The list from before the displays slept describes a different moment.
+        processes = []
+        processesAreProvisional = false
         hasDetail = false
         engine.resetPending()
         // A sleep gap is not sustained load.
@@ -571,22 +627,22 @@ final class StatMonitor {
         if compactMenuBar {
             var presentation = MenuBarPresentation.make(cpu: cpu, gpu: gpu,
                                                         layout: loadTracker.isExpanded ? .expanded : .compact,
-                                                        attention: attentionLevel, topInsightID: insights.first?.id)
+                                                        attention: attentionLevel, topInsightID: alerts.first?.id)
             // Compact shows no figures; keep the tooltip's CPU reading current.
             if presentation.layout == .compact { presentation.tooltipKey = Format.percentValue(cpu) }
             return presentation
         }
         var presentation = MenuBarPresentation.make(cpu: cpu, memory: memory?.usedFraction, reading: menuBarReading,
-                                                    attention: attentionLevel, topInsightID: insights.first?.id)
+                                                    attention: attentionLevel, topInsightID: alerts.first?.id)
         // The tooltip reads CPU; when the title doesn't, key on CPU so it stays current.
         if menuBarReading != .cpu { presentation.tooltipKey = Format.percentValue(cpu) }
         return presentation
     }
 
-    /// Tooltip and VoiceOver label: what needs attention first, then the readings.
+    /// Tooltip and VoiceOver label: what needs attention, or how things are, then the readings.
     var accessibilitySummary: String {
         var parts: [String] = []
-        if let top = insights.first { parts.append(top.title) }
+        parts.append(alerts.first?.title ?? verdict.text)
         parts.append("CPU \(Format.percentValue(cpu).map(String.init) ?? "unavailable") percent")
         if let gpu, let value = Format.percentValue(gpu) {
             parts.append("GPU \(value) percent")
@@ -597,10 +653,53 @@ final class StatMonitor {
 
     var thermalLabel: String { Format.thermal(thermalState) }
 
-    /// Fixed worst-case state for `--snapshot-fixture`: every status that the live Mac
-    /// rarely shows at once (critical heat, actionable alerts, five volumes with long names,
-    /// no battery, no GPU reading, sleep blockers). Diagnostic only; never sampled over.
-    func loadSnapshotFixture(now: Date = Date()) {
+    enum SnapshotFixture { case typical, worstCase }
+
+    /// Fixed states for `--snapshot-typical` and `--snapshot-fixture`. Diagnostic only; never
+    /// sampled over. Worst case is every status that the live Mac rarely shows at once
+    /// (critical heat, three alerts, five volumes with long names, a losing charger, no GPU
+    /// reading, sleep blockers). Typical is an ordinary working day with nothing wrong.
+    func loadSnapshotFixture(_ fixture: SnapshotFixture = .worstCase, alertCount: Int = 0, now: Date = Date()) {
+        loadWorstCaseFixture(now: now)
+        if fixture == .typical { loadTypicalFixture(alertCount: alertCount) }
+    }
+
+    private func loadTypicalFixture(alertCount: Int) {
+        gpu = 0.34
+        gpuHistory = (0..<Self.historyLength).map { 0.3 + 0.1 * sin(Double($0) / 4) }
+        cpu = 0.31
+        cpuHistory = (0..<Self.historyLength).map { 0.3 + 0.12 * sin(Double($0) / 5) }
+        memory = MemorySnapshot(total: 128 << 30, used: 60_800_000_000, compressed: 1 << 30, cached: 30 << 30,
+                                swapUsed: 0, swapTotal: 0, pressure: .normal)
+        thermalState = .nominal
+        fanSpeeds = [1_390, 1_502]
+        battery = BatterySnapshot(percent: 80, isCharging: false, isPluggedIn: true, isFull: false,
+                                  minutesRemaining: nil, flowWatts: -5.7, adapterWatts: 100, cycleCount: 157, health: 0.95)
+        network.transport = .wifi
+        network.displayName = "Wi-Fi"
+        downloadRate = 97_000
+        uploadRate = 48_000
+        downloadHistory = (0..<Self.historyLength).map { $0 % 9 == 0 ? 220_000 : 60_000 }
+        uploadHistory = (0..<Self.historyLength).map { $0 % 6 == 0 ? 90_000 : 30_000 }
+        volumes = [
+            VolumeInfo(id: "/", name: "Macintosh HD", url: URL(filePath: "/"), total: 1_995_000_000_000,
+                       available: 605_000_000_000, isInternal: true, freeNow: 13_400_000_000, isReadOnly: true),
+            VolumeInfo(id: "/Volumes/Media", name: "Media", url: URL(filePath: "/Volumes/Media"),
+                       total: 8_000_000_000_000, available: 2_400_000_000_000, isInternal: false),
+        ]
+        readRate = 4_100_000
+        writeRate = 1_800_000
+        processes = [
+            ProcessUsage(name: "Adobe Premiere Pro 2026", cpu: 180, memory: 21 << 30, count: 6),
+            ProcessUsage(name: "Dia", cpu: 64, memory: 9 << 30, count: 41),
+            ProcessUsage(name: "Spotlight indexing", cpu: 41, memory: 1 << 30, count: 5),
+            ProcessUsage(name: "WindowServer", cpu: 30, memory: 2 << 30, count: 1),
+            ProcessUsage(name: "T3 Code", cpu: 12, memory: 2 << 30, count: 10),
+        ]
+        insights = Array(alerts.prefix(alertCount)) + notes
+    }
+
+    private func loadWorstCaseFixture(now: Date) {
         cpu = 0.83
         cpuHistory = (0..<Self.historyLength).map { 0.4 + 0.4 * sin(Double($0) / 6) }
         coreGroups = [
@@ -614,8 +713,10 @@ final class StatMonitor {
         memoryHistory = (0..<Self.historyLength).map { 0.75 + Double($0) / 400 }
         thermalState = .critical
         fanSpeeds = [4_812, 5_120]
+        fanMaximums = [5_400, 5_700]
         hasReadFans = true
-        battery = nil
+        battery = BatterySnapshot(percent: 64, isCharging: false, isPluggedIn: true, isFull: false,
+                                  minutesRemaining: 121, flowWatts: -30.2, adapterWatts: 100, cycleCount: 157, health: 0.95)
         sleepBlockers = [
             SleepBlocker(process: "Adobe Media Encoder", reason: "Rendering 14 items to the Media share; preventing idle sleep until the queue finishes", preventsDisplaySleep: false),
             SleepBlocker(process: "Zoom", reason: "In a meeting", preventsDisplaySleep: true),
@@ -633,7 +734,7 @@ final class StatMonitor {
         connectedSince = now.addingTimeInterval(-5 * 3600)
         let gb: Int64 = 1_000_000_000
         volumes = [
-            VolumeInfo(id: "/", name: "Macintosh HD", url: URL(filePath: "/"), total: 2_000 * gb, available: 38 * gb, isInternal: true),
+            VolumeInfo(id: "/", name: "Macintosh HD", url: URL(filePath: "/"), total: 2_000 * gb, available: 38 * gb, isInternal: true, freeNow: 13 * gb, isReadOnly: true),
             VolumeInfo(id: "/Volumes/Media", name: "Media", url: URL(filePath: "/Volumes/Media"), total: 8_000 * gb, available: 2_400 * gb, isInternal: false),
             VolumeInfo(id: "/Volumes/Football 2026 Season Archive Camera Cards", name: "Football 2026 Season Archive Camera Cards", url: URL(filePath: "/Volumes/X"), total: 4_000 * gb, available: 120 * gb, isInternal: false),
             VolumeInfo(id: "/Volumes/Scratch", name: "Scratch", url: URL(filePath: "/Volumes/Scratch"), total: 1_000 * gb, available: 700 * gb, isInternal: false),
@@ -647,18 +748,21 @@ final class StatMonitor {
             ProcessUsage(name: "Google Chrome", cpu: 64, memory: 12 << 30, count: 31),
             ProcessUsage(name: "WindowServer", cpu: 30, memory: 2 << 30, count: 1),
             ProcessUsage(name: "Finder", cpu: 2, memory: 300 << 20, count: 1),
-            ProcessUsage(name: "Monitor", cpu: 0.4, memory: 60 << 20, count: 1),
+            ProcessUsage(name: "Photos analysis", cpu: 0.4, memory: 60 << 20, count: 1),
         ]
         insights = [
             Insight(id: "disk|/", severity: .critical, symbol: "externaldrive.badge.exclamationmark",
-                    title: "Macintosh HD is almost full", detail: "38 GB free of 2 TB.", since: now,
+                    title: "Macintosh HD is almost full", detail: "38 GB available of 2 TB (13 GB free now).", since: now,
                     notifies: true, action: .storageSettings),
             Insight(id: "heat|hot", severity: .warning, symbol: "thermometer.high",
-                    title: "Your Mac is throttling to cool down",
-                    detail: "Adobe After Effects 2026 (Beta) Render Engine is the busiest app (12 cores).",
-                    since: now, notifies: true, action: .activityMonitor),
+                    title: "Your Mac is hot",
+                    detail: "Adobe After Effects 2026 (Beta) Render Engine is using 12 cores.",
+                    since: now, notifies: true, action: .activityMonitor,
+                    culprit: "Adobe After Effects 2026 (Beta) Render Engine"),
+            Insight(id: "charger", severity: .warning, symbol: "powerplug", title: "Battery is draining on the charger",
+                    detail: "Down 3% in 12 min on the 100 W charger.", since: now, notifies: true, action: .batterySettings),
             Insight(id: "runaway|Xcode", severity: .info, symbol: "flame", title: "Xcode is busy",
-                    detail: "2.4 cores for 12 min. Expected during a render or export.", since: now,
+                    detail: "2.4 cores for 12 min.", since: now,
                     notifies: false, action: .activityMonitor),
         ]
         recentEvents = [
@@ -675,6 +779,7 @@ final class StatMonitor {
         for insight in insights {
             lines.append("NOW   [\(insight.severity)] \(insight.title)\(insight.detail.map { " — \($0)" } ?? "")")
         }
+        lines.append("STATE \(verdict.text)")
         lines.append("CPU   \(Format.percent(cpu))")
         for group in coreGroups {
             lines.append("  \(group.name) (\(group.coreCount) cores)  \(Format.percent(group.load))")
@@ -691,7 +796,7 @@ final class StatMonitor {
         }
         lines.append("NET   \(internetReachable == true ? "online" : "offline/checking") via \(network.displayName ?? network.transport.rawValue) (\(network.interfaceName ?? "-")) \(network.localAddress ?? ""), router \(network.routerAddress ?? "-"), VPN \(network.vpnTunnel ?? "off"), down \(Format.rate(downloadRate)), up \(Format.rate(uploadRate))")
         for volume in volumes {
-            lines.append("DISK  \(volume.name): \(Format.diskBytes(volume.available)) free of \(Format.diskBytes(volume.total))")
+            lines.append("DISK  \(volume.name): \(Format.volumeExplanation(volume))")
         }
         lines.append("IO    read \(Format.rate(readRate)), write \(Format.rate(writeRate))")
         lines.append("HEAT  \(thermalLabel); fans " + (fanSpeeds.isEmpty ? "none reported" : fanSpeeds.map { Format.rpm($0) }.joined(separator: ", ")))

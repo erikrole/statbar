@@ -42,6 +42,55 @@ enum Format {
         byteCount(Int64(clamping: value), style: .memory)
     }
 
+    /// Drive space at a glance: "605 GB", "2.4 TB", "8.2 GB". Decimal units, like Finder.
+    static func capacity(_ value: Int64) -> String {
+        let value = Double(max(value, 0))
+        // Pick the unit after rounding, so 999.6 GB reads "1 TB" and not "1000 GB".
+        for (unit, size) in [("TB", 1e12), ("GB", 1e9), ("MB", 1e6)] where (value / size * 1_000).rounded() >= 1_000 {
+            let amount = value / size
+            let digits = amount >= 10 ? 0 : 1
+            return amount.formatted(.number.precision(.fractionLength(0...digits))) + " " + unit
+        }
+        return diskBytes(Int64(value))
+    }
+
+    /// Shown beside a drive's name when little is free this instant: a big copy may have
+    /// to wait while macOS clears purgeable files.
+    static func volumeFreeNow(_ volume: VolumeInfo) -> String? {
+        purgePending(volume).map { "\(capacity($0)) free now" }
+    }
+
+    static func volumeDetail(_ volume: VolumeInfo) -> String {
+        "\(capacity(volume.available)) available of \(capacity(volume.total))"
+            + (volumeFreeNow(volume).map { " (\($0))" } ?? "")
+    }
+
+    /// `volumeDetail` with the reason the two figures differ, for tooltips and the report.
+    static func volumeExplanation(_ volume: VolumeInfo) -> String {
+        volumeDetail(volume) + (purgePending(volume) == nil ? "" : "; macOS clears the rest as needed")
+    }
+
+    private static func purgePending(_ volume: VolumeInfo) -> Int64? {
+        guard let now = volume.freeNow, now < 25_000_000_000, volume.available - now >= 10_000_000_000 else { return nil }
+        return now
+    }
+
+    /// "Adobe After Effects 2026 (Beta) Render Engine" → "After Effects Render Engine".
+    static func shortAppName(_ name: String) -> String {
+        var words = name.replacingOccurrences(of: "(Beta)", with: " ").split(separator: " ")
+        if words.count > 1, words[0] == "Adobe" { words.removeFirst() }
+        let kept = words.filter { !($0.count == 4 && $0.hasPrefix("20") && $0.allSatisfy(\.isNumber)) }
+        return kept.isEmpty ? name : kept.joined(separator: " ")
+    }
+
+    /// Fan effort for a summary line: the busiest fan against its top speed.
+    static func fanSummary(speeds: [Double], maximums: [Double]) -> String? {
+        guard let fastest = speeds.max() else { return nil }
+        if fastest < 1 { return "Fans off" }
+        guard speeds.count == maximums.count, maximums.allSatisfy({ $0 > 0 }) else { return "Fans \(rpm(fastest))" }
+        return "Fans " + percent(zip(speeds, maximums).map { $0 / $1 }.max() ?? 0)
+    }
+
     static func diskBytes(_ value: Int64) -> String {
         byteCount(max(value, 0), style: .file)
     }
@@ -100,17 +149,12 @@ enum Format {
         return "\(Int(value.rounded())) rpm"
     }
 
-    static func fanReading(_ rpm: Double, index: Int, count: Int) -> String {
-        let prefix = count > 1 ? "Fan \(index + 1): " : "Fan: "
-        return prefix + self.rpm(rpm)
-    }
-
     static func thermal(_ state: ProcessInfo.ThermalState) -> String {
         switch state {
         case .nominal: "Cool"
         case .fair: "Warm"
-        case .serious: "Hot, throttling"
-        case .critical: "Critical, throttling hard"
+        case .serious: "Hot"
+        case .critical: "Very hot"
         @unknown default: "Unknown"
         }
     }

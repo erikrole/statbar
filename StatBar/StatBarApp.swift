@@ -54,7 +54,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let app = NSApplication.shared
         // Headless helpers must not participate in another copy's menu-bar
         // election. This policy is visible through NSRunningApplication.
-        if launchMode.isHeadless { app.setActivationPolicy(.prohibited) }
+        // Unit-test hosts sit out too, or the app you open while tests run would quit itself.
+        let isTestHost = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        if launchMode.isHeadless || isTestHost { app.setActivationPolicy(.prohibited) }
         let delegate = AppDelegate(launchMode: launchMode)
         retained = delegate
         app.delegate = delegate
@@ -312,18 +314,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         exit(0)
     }
 
+    /// Process-local overrides: diagnostic runs never touch saved preferences.
+    private func setLaunchDefaults(_ keys: [String], to value: Bool) {
+        let defaults = UserDefaults.standard
+        var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        for key in keys { arguments[key] = value }
+        defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+    }
+
     /// `StatBar --snapshot <file.png>` renders the popover after a few samples and exits,
     /// for checking the layout without clicking the menu bar.
     private func snapshotAndExit(to path: String, light: Bool) async {
-        if CommandLine.arguments.contains("--snapshot-fixture") {
+        if CommandLine.arguments.contains("--snapshot-typical") {
+            // An ordinary day with everything collapsed: what the popover opens to.
+            setLaunchDefaults(["showCoreDetails", "showMemoryDetails", "showPowerDetails", "showNetworkDetails",
+                               "showRecentEvents", "showAllVolumes"], to: false)
+            monitor.loadSnapshotFixture(.typical)
+        } else if CommandLine.arguments.contains("--snapshot-fixture") {
             // Worst-case states with every disclosure open, without sampling this Mac.
-            let defaults = UserDefaults.standard
-            var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
-            for key in ["showCoreDetails", "showMemoryDetails", "showPowerDetails", "showNetworkDetails",
-                        "showRecentEvents", "showAllVolumes"] {
-                arguments[key] = true
-            }
-            defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+            setLaunchDefaults(["showCoreDetails", "showMemoryDetails", "showPowerDetails", "showNetworkDetails",
+                               "showRecentEvents", "showAllVolumes"], to: true)
             monitor.loadSnapshotFixture()
         } else {
             monitor.start()

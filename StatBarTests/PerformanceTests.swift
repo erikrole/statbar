@@ -38,7 +38,11 @@ final class PerformanceTests: XCTestCase {
 
     func testDiskReadersBenchmark() {
         benchmark("volumes-quick") { _ = DiskReader.quickVolumes() }
-        benchmark("volumes-full") { _ = DiskReader.volumes() }
+        let volumes = DiskReader.quickVolumes()
+        benchmark("volumes-capacity") {
+            var cache = CapacityCache()
+            _ = cache.apply(to: volumes, maxAge: 30)
+        }
         benchmark("disk-io") { _ = DiskReader.ioTotals() }
     }
 

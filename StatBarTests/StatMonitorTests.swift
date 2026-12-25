@@ -110,7 +110,7 @@ final class StatMonitorTests: XCTestCase {
         let monitor = StatMonitor()
         let standard = MenuBarPresentation.make(cpu: monitor.cpu, memory: monitor.memory?.usedFraction,
                                                 reading: monitor.menuBarReading, attention: monitor.attentionLevel,
-                                                topInsightID: monitor.insights.first?.id)
+                                                topInsightID: monitor.alerts.first?.id)
         XCTAssertEqual(monitor.menuBarPresentation.layout, .standard)
         XCTAssertEqual(monitor.menuBarPresentation.title, standard.title)
         XCTAssertEqual(monitor.menuBarPresentation.reading, standard.reading)
@@ -210,7 +210,7 @@ final class StatMonitorTests: XCTestCase {
 
     func testPausedDetailCannotPublishAndBlockedWorkStaysSingleFlight() async throws {
         let reader = SuspendedDetailReader()
-        let monitor = StatMonitor { _, _, _ in await reader.read() }
+        let monitor = StatMonitor { _ in await reader.read() }
         monitor.setPopoverVisible(true)
         try await waitUntil { await reader.calls == 1 }
         for _ in 0..<10 { monitor.setPopoverVisible(true) }
@@ -234,7 +234,7 @@ final class StatMonitorTests: XCTestCase {
 
     func testResumeRejectsPreSleepDetailAndStartsFreshReadAfterItReturns() async throws {
         let reader = SuspendedDetailReader()
-        let monitor = StatMonitor { _, _, _ in await reader.read() }
+        let monitor = StatMonitor { _ in await reader.read() }
         monitor.start()
         try await waitUntil { await reader.calls == 1 }
         let historyCount = monitor.memoryHistory.count
@@ -253,9 +253,43 @@ final class StatMonitorTests: XCTestCase {
         monitor.stop()
     }
 
+    func testPopoverOpenedDuringARoundReadsAgainWithFreshApps() async throws {
+        let reader = SuspendedDetailReader()
+        let monitor = StatMonitor { request in await reader.read(request) }
+        monitor.start()
+        try await waitUntil { await reader.calls == 1 }
+        monitor.setPopoverVisible(true)
+        let calls = await reader.calls
+        XCTAssertEqual(calls, 1, "one read at a time")
+        var first = snapshot("background")
+        first.processes = [ProcessUsage(name: "Old", cpu: 1, memory: 1, count: 1)]
+        await reader.finish(with: first)
+        try await waitUntil { await reader.calls == 2 }
+        let request = await reader.lastRequest
+        XCTAssertEqual(request?.popoverVisible, true)
+        await reader.finish(with: snapshot("open"))
+        monitor.stop()
+    }
+
+    func testAppListFromBeforeSleepIsDropped() async throws {
+        let reader = SuspendedDetailReader()
+        let monitor = StatMonitor { request in await reader.read(request) }
+        monitor.start()
+        try await waitUntil { await reader.calls == 1 }
+        var busy = snapshot("a")
+        busy.processes = [ProcessUsage(name: "Renderer", cpu: 900, memory: 1, count: 1)]
+        await reader.finish(with: busy)
+        try await waitUntil { !monitor.processes.isEmpty }
+        monitor.setPaused(true)
+        monitor.setPaused(false)
+        XCTAssertTrue(monitor.processes.isEmpty)
+        monitor.stop()
+        await reader.finish(with: snapshot("discarded"))
+    }
+
     func testBlockedDetailStaysSingleFlightPastFormerTimeout() async throws {
         let reader = SuspendedDetailReader()
-        let monitor = StatMonitor { _, _, _ in await reader.read() }
+        let monitor = StatMonitor { _ in await reader.read() }
         monitor.start()
         monitor.setPopoverVisible(true)
         try await waitUntil { await reader.calls == 1 }
@@ -273,7 +307,7 @@ final class StatMonitorTests: XCTestCase {
 
     private func snapshot(_ id: String) -> StatMonitor.DetailSnapshot {
         let volume = VolumeInfo(id: id, name: id, url: URL(filePath: "/"), total: 1_000, available: 500, isInternal: true)
-        return StatMonitor.DetailSnapshot(volumes: [volume], alertVolumes: [volume], totals: (1_000, 2_000))
+        return StatMonitor.DetailSnapshot(volumes: [volume], totals: (1_000, 2_000))
     }
 
     private func waitUntil(_ condition: () async -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
@@ -291,8 +325,11 @@ private actor SuspendedDetailReader {
     private(set) var calls = 0
     private(set) var finished = 0
 
-    func read() async -> StatMonitor.DetailSnapshot? {
+    private(set) var lastRequest: StatMonitor.DetailRequest?
+
+    func read(_ request: StatMonitor.DetailRequest? = nil) async -> StatMonitor.DetailSnapshot? {
         calls += 1
+        lastRequest = request
         let result = await withCheckedContinuation { continuations.append($0) }
         finished += 1
         return result

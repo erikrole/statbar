@@ -154,25 +154,57 @@ struct SystemNetworkReader {
     }
 
     /// The GlobalProtect tunnel if connected, nil if not; `known` is false when the process
-    /// table couldn't be read this time, so callers keep their previous answer instead of
-    /// logging a disconnect that didn't happen.
+    /// table or network configuration couldn't be read this time, so callers keep their
+    /// previous answer instead of logging a disconnect that didn't happen.
     func globalProtectStatus() -> (known: Bool, tunnel: String?) {
         guard let running = globalProtectServiceIsRunning() else { return (false, nil) }
+        // The service runs whenever GlobalProtect is installed, connected or not.
         guard running else { return (true, nil) }
-        return (true, globalProtectTunnel())
+        guard let tunnels = activeTunnels() else { return (false, nil) }
+        guard !tunnels.isEmpty else { return (true, nil) }
+        guard let services = tunnelServices() else { return (false, nil) }
+        return (true, Self.globalProtectTunnel(tunnels: tunnels, services: services))
     }
 
     /// Checked once: the popover asks on every redraw.
     static let isGlobalProtectInstalled: Bool =
         FileManager.default.fileExists(atPath: "/Applications/GlobalProtect.app")
 
-    private func globalProtectTunnel() -> String? {
+    struct TunnelAddress: Equatable {
+        let interface: String
+        let ipv4: UInt32
+    }
 
+    struct NetworkServiceInfo: Equatable {
+        let id: String
+        let interface: String
+        var name: String?
+    }
+
+    /// Other VPNs use utun interfaces too, so a tunnel counts only if its network service is
+    /// GlobalProtect's, or if no service claims it and it isn't in Tailscale's address range.
+    static func globalProtectTunnel(tunnels: [TunnelAddress], services: [NetworkServiceInfo]) -> String? {
+        func isOwned(_ service: NetworkServiceInfo) -> Bool {
+            service.id == "gpd.pan" || service.name?.localizedCaseInsensitiveContains("GlobalProtect") == true
+        }
+        if let owned = tunnels.first(where: { tunnel in
+            services.contains { $0.interface == tunnel.interface && isOwned($0) }
+        }) { return owned.interface }
+        return tunnels.first { tunnel in
+            !services.contains { $0.interface == tunnel.interface } && !isSharedAddress(tunnel.ipv4)
+        }?.interface
+    }
+
+    /// 100.64.0.0/10, the carrier-grade NAT range Tailscale assigns from.
+    static func isSharedAddress(_ ipv4: UInt32) -> Bool { ipv4 & 0xFFC0_0000 == 0x6440_0000 }
+
+    private func activeTunnels() -> [TunnelAddress]? {
         var pointer: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&pointer) == 0, let first = pointer else { return nil }
+        guard getifaddrs(&pointer) == 0 else { return nil }
+        guard let first = pointer else { return [] }
         defer { freeifaddrs(pointer) }
 
-        for item in sequence(first: first, next: { $0.pointee.ifa_next }) {
+        return sequence(first: first, next: { $0.pointee.ifa_next }).compactMap { item in
             let name = String(cString: item.pointee.ifa_name)
             guard name.hasPrefix("utun"),
                   let address = item.pointee.ifa_addr,
@@ -180,10 +212,32 @@ struct SystemNetworkReader {
                       flags: item.pointee.ifa_flags,
                       addressFamily: address.pointee.sa_family
                   )
-            else { continue }
-            return name
+            else { return nil }
+            let ipv4 = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) {
+                UInt32(bigEndian: $0.pointee.sin_addr.s_addr)
+            }
+            return TunnelAddress(interface: name, ipv4: ipv4)
         }
-        return nil
+    }
+
+    /// Which network service holds each tunnel interface, with its name in Network settings.
+    private func tunnelServices() -> [NetworkServiceInfo]? {
+        guard let store,
+              let values = SCDynamicStoreCopyMultiple(
+                  store, nil,
+                  ["State:/Network/Service/[^/]+/IPv4", "Setup:/Network/Service/[^/]+"] as CFArray
+              ) as? [String: Any]
+        else { return nil }
+        return values.compactMap { key, value in
+            let parts = key.split(separator: "/")
+            guard parts.count == 4, key.hasPrefix("State:"),
+                  let interface = (value as? [String: Any])?["InterfaceName"] as? String,
+                  interface.hasPrefix("utun")
+            else { return nil }
+            let id = String(parts[2])
+            let setup = values["Setup:/Network/Service/\(id)"] as? [String: Any]
+            return NetworkServiceInfo(id: id, interface: interface, name: setup?["UserDefinedName"] as? String)
+        }
     }
 
     static func isActiveIPv4Tunnel(flags: UInt32, addressFamily: UInt8) -> Bool {
