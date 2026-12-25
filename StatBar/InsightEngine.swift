@@ -277,7 +277,9 @@ struct InsightEngine {
         // holds a charge, so wait for a real fall in the level before blaming the charger.
         if !battery.isPluggedIn || battery.isCharging || battery.isFull || (battery.flowWatts ?? 0) > -2 {
             drain = nil
-        } else if drain == nil || (battery.isDrainingOnAC && drain?.isHeavy == false) {
+        } else if drain == nil || (battery.isDrainingOnAC && drain?.isHeavy == false
+                                   // A showing alert keeps its totals when the drain gets worse.
+                                   && !active.contains { $0.id == "charger" }) {
             drain = (now, battery.percent, battery.isDrainingOnAC)
         }
         if let drain, now.timeIntervalSince(drain.since) >= thresholds.chargerDeficitAfter,

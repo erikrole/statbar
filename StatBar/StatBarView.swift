@@ -454,6 +454,7 @@ struct PopoverFooter: View {
                 Button("Quit Monitor") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
             } label: {
+                // An accessibilityLabel on the menu makes VoiceOver read "Gear shape" instead.
                 Label("Settings", systemImage: "gearshape")
             }
             .menuStyle(.borderlessButton)
@@ -461,7 +462,6 @@ struct PopoverFooter: View {
             .controlSize(.small)
             .fixedSize()
             .help("Alerts, menu bar, launch at login, report, updates, version, and quit")
-            .accessibilityLabel("Monitor settings")
         }
         .font(.caption)
         .foregroundStyle(.secondary)

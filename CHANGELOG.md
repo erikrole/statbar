@@ -13,6 +13,7 @@ Every section now fits the popover without scrolling, and several wrong readings
 - Click a top app to show it. Force Quit asks first.
 - macOS background work has plain names: Spotlight indexing, Photos analysis, Time Machine, Cloud sync.
 - The whole title line opens Memory, Power, Network, and Cores and heat. Fans show how hard they are working.
+- VoiceOver reads the settings menu as "Settings" instead of "Gear shape".
 - "You're offline" waits 20 seconds, so waking the Mac doesn't trigger it.
 - Optional compact menu bar, switched on from Tweaks: Monitor shows only its symbol and widens to CPU + GPU under sustained heavy load (75% for 15 s; back after 30 s under 50%). Alerts and menus are unchanged. Off by default.
 

@@ -112,6 +112,16 @@ final class InsightEngineTests: XCTestCase {
         XCTAssertEqual(engine.active.first?.detail, "Down 2% in 5 min on the charger.")
     }
 
+    func testChargerAlertStaysWhenTheDrainGetsWorse() {
+        var engine = InsightEngine()
+        engine.update(signals(at: 0) { $0.battery = battery(80, plugged: true, flow: -8) })
+        engine.update(signals(at: 3_600) { $0.battery = battery(72, plugged: true, flow: -8) })
+        XCTAssertEqual(engine.active.map(\.id), ["charger"])
+        engine.update(signals(at: 3_602) { $0.battery = battery(72, plugged: true, flow: -30) })
+        XCTAssertEqual(engine.active.map(\.id), ["charger"])
+        XCTAssertEqual(engine.active.first?.since, start)
+    }
+
     func testAnExternalStartupDiskIsNotACard() {
         var engine = InsightEngine()
         engine.update(signals(at: 0) { $0.volumes = [self.volume("/", total: 256_000_000_000, available: 1_000_000_000, isReadOnly: true)] })
