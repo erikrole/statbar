@@ -2,7 +2,7 @@
 
 ## 1.0.7
 
-Every section now fits the popover without scrolling, and several wrong readings are fixed.
+With nothing expanded and nothing wrong, every section fits the popover without scrolling. Several wrong readings are fixed.
 
 - The header says what is going on in one line, such as "Xcode is using 12 of 18 cores".
 - Fixed a false "almost full" alert: free space now counts files macOS clears on demand, the same figure Finder shows. Mounted disk images no longer alert, and a full camera card is a note.

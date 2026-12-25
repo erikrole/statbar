@@ -204,6 +204,7 @@ struct VolumeInfo: Identifiable, Equatable, Sendable {
     /// What macOS will make available for something you want to keep: free space plus
     /// purgeable files it clears on demand. The figure Finder shows and alerts judge.
     var available: Int64
+    /// Built in for good. A card in the Mac's own SD slot doesn't count.
     let isInternal: Bool
     /// Blocks free this instant, before macOS purges anything.
     var freeNow: Int64? = nil
@@ -271,13 +272,21 @@ enum DiskReader {
     static func volumeIdentity(_ path: String, fsid: String = "") -> (name: String, isInternal: Bool) {
         let key = "\(path)|\(fsid)" as NSString
         if let cached = identityCache.object(forKey: key) { return (cached.name, cached.isInternal) }
-        let values = try? URL(filePath: path).resourceValues(forKeys: [.volumeNameKey, .volumeIsInternalKey])
+        let values = try? URL(filePath: path).resourceValues(forKeys: [
+            .volumeNameKey, .volumeIsInternalKey, .volumeIsRemovableKey, .volumeIsEjectableKey,
+        ])
         let identity = VolumeIdentity(
             name: values?.volumeName ?? URL(filePath: path).lastPathComponent,
-            isInternal: values?.volumeIsInternal ?? (path == "/")
+            isInternal: isBuiltIn(path, isInternal: values?.volumeIsInternal,
+                                  canComeOut: values?.volumeIsRemovable == true || values?.volumeIsEjectable == true)
         )
         identityCache.setObject(identity, forKey: key)
         return (identity.name, identity.isInternal)
+    }
+
+    /// macOS calls the built-in SD slot internal, so ask whether the media can come out too.
+    static func isBuiltIn(_ path: String, isInternal: Bool?, canComeOut: Bool) -> Bool {
+        path == "/" ? isInternal ?? true : isInternal == true && !canComeOut
     }
 
     private final class VolumeIdentity: NSObject {

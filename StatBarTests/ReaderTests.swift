@@ -278,3 +278,14 @@ final class TunnelOwnershipTests: XCTestCase {
         XCTAssertEqual(tunnel([campus], [Service(id: "y", interface: "utun6", name: "GlobalProtect VPN")]), "utun6")
     }
 }
+
+final class VolumeKindTests: XCTestCase {
+    func testACardInTheBuiltInSlotIsNotABuiltInDrive() {
+        XCTAssertFalse(DiskReader.isBuiltIn("/Volumes/CARD", isInternal: true, canComeOut: true))
+        XCTAssertTrue(DiskReader.isBuiltIn("/Volumes/Data", isInternal: true, canComeOut: false))
+        XCTAssertFalse(DiskReader.isBuiltIn("/Volumes/Media", isInternal: false, canComeOut: false))
+        XCTAssertFalse(DiskReader.isBuiltIn("/Volumes/Media", isInternal: nil, canComeOut: false))
+        XCTAssertTrue(DiskReader.isBuiltIn("/", isInternal: nil, canComeOut: false))
+        XCTAssertEqual(DiskReader.quickVolumes().first?.isInternal, true, "this Mac's own startup disk")
+    }
+}
