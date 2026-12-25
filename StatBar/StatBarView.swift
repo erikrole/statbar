@@ -11,8 +11,6 @@ struct StatBarView: View {
     @AppStorage("processSort") private var processSort: ProcessSort = .cpu
     @AppStorage("showCoreDetails") private var showCoreDetails = false
     @AppStorage("showMemoryDetails") private var showMemoryDetails = false
-    @AppStorage(AppUpdate.autoUpdateKey) private var autoUpdate = true
-    @AppStorage(AppUpdate.installOnQuitKey) private var installOnQuit = false
     @AppStorage("showPowerDetails") private var showPowerDetails = false
     @AppStorage("showNetworkDetails") private var showNetworkDetails = false
     @AppStorage("showRecentEvents") private var showRecentEvents = false
@@ -37,7 +35,7 @@ struct StatBarView: View {
                 cards
             }
             Divider()
-            footer
+            PopoverFooter(monitor: monitor, launchAtLogin: launchAtLogin)
         }
         .frame(width: Self.size.width, height: Self.size.height)
     }
@@ -378,7 +376,37 @@ struct StatBarView: View {
         }
     }
 
-    var footer: some View {
+    /// Same verdict as the alert list: low, critical, or losing charge on the charger.
+    private var batteryTone: Tone {
+        monitor.alerts.first { $0.id.hasPrefix("battery|") || $0.id == "charger" }.map { Tone($0.severity) } ?? .healthy
+    }
+
+    private func batterySymbol(_ battery: BatterySnapshot) -> String {
+        if battery.isCharging { return "battery.100percent.bolt" }
+        return switch battery.percent {
+        case ..<13: "battery.0percent"
+        case ..<38: "battery.25percent"
+        case ..<63: "battery.50percent"
+        case ..<88: "battery.75percent"
+        default: "battery.100percent"
+        }
+    }
+
+    /// Same verdict as the alert list: warm is a note, hot a warning.
+    private var thermalTone: Tone {
+        monitor.insights.first { $0.id.hasPrefix("heat|") }.map { Tone($0.severity) } ?? .neutral
+    }
+}
+
+/// Activity Monitor and the settings menu, fixed below the scrolling sections.
+/// Its own type, because optimized test builds can't link a view that exposes a `Picker` tag.
+struct PopoverFooter: View {
+    @Bindable var monitor: StatMonitor
+    @Bindable var launchAtLogin: LaunchAtLoginController
+    @AppStorage(AppUpdate.autoUpdateKey) private var autoUpdate = true
+    @AppStorage(AppUpdate.installOnQuitKey) private var installOnQuit = false
+
+    var body: some View {
         HStack {
             Button("Activity Monitor") {
                 NSWorkspace.shared.open(Insight.Action.activityMonitor.url)
@@ -439,27 +467,6 @@ struct StatBarView: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-    }
-
-    /// Same verdict as the alert list: low, critical, or losing charge on the charger.
-    private var batteryTone: Tone {
-        monitor.alerts.first { $0.id.hasPrefix("battery|") || $0.id == "charger" }.map { Tone($0.severity) } ?? .healthy
-    }
-
-    private func batterySymbol(_ battery: BatterySnapshot) -> String {
-        if battery.isCharging { return "battery.100percent.bolt" }
-        return switch battery.percent {
-        case ..<13: "battery.0percent"
-        case ..<38: "battery.25percent"
-        case ..<63: "battery.50percent"
-        case ..<88: "battery.75percent"
-        default: "battery.100percent"
-        }
-    }
-
-    /// Same verdict as the alert list: warm is a note, hot a warning.
-    private var thermalTone: Tone {
-        monitor.insights.first { $0.id.hasPrefix("heat|") }.map { Tone($0.severity) } ?? .neutral
     }
 }
 

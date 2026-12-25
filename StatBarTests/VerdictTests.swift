@@ -88,7 +88,7 @@ final class VerdictTests: XCTestCase {
         }
         let view = StatBarView(monitor: monitor, launchAtLogin: login)
         monitor.loadSnapshotFixture(.typical)
-        let footer = height(view.footer)
+        let footer = height(PopoverFooter(monitor: monitor, launchAtLogin: login))
         let quiet = height(view.cards)
         XCTAssertGreaterThan(quiet, 300, "the cards were laid out")
         XCTAssertLessThanOrEqual(quiet + footer + 1, StatBarView.size.height)
