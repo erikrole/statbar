@@ -339,9 +339,13 @@ struct CapacityCache: Sendable {
             let isCurrent = entry.map { abs($0.freeWhenRead - free) <= Self.staleAfterChange } == true
                 && age.map { $0 >= 0 && $0 < maxAge } == true
             if !isCurrent {
-                // Some file systems answer 0 or nothing; keep the last good answer.
+                // Some file systems answer 0 or nothing. Keep the last good answer, less
+                // whatever has been written since, so a drive filling up still shows it.
                 let answer = query(volume).flatMap { $0 > 0 ? $0 : nil }
-                entry = Entry(available: answer ?? entry?.available, freeWhenRead: free, readAt: now)
+                let carried = entry.flatMap { last in
+                    last.available.map { $0 - max(last.freeWhenRead - free, 0) }
+                }
+                entry = Entry(available: answer ?? carried, freeWhenRead: free, readAt: now)
             }
             kept[key] = entry
             var volume = volume

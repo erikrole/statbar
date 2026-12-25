@@ -145,7 +145,7 @@ enum PowerReader {
             }
         }
         // Drop macOS's own housekeeping so the list shows what you started.
-        let ignored: Set<String> = ["powerd", "coreaudiod", "WindowServer", "sharingd", "useractivityd", "bluetoothd"]
+        let ignored: Set<String> = ["powerd", "coreaudiod", "WindowServer", "sharingd", "useractivityd", "bluetoothd", "runningboardd"]
         return Array(Set(blockers.filter { !ignored.contains($0.process) }))
             .sorted { $0.process.localizedStandardCompare($1.process) == .orderedAscending }
     }

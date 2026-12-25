@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+Every section now fits the popover without scrolling, and several wrong readings are fixed.
+
+- The header says what is going on in one line, such as "Xcode is using 12 of 18 cores".
+- Fixed a false "almost full" alert: free space now counts files macOS clears on demand, the same figure Finder shows. Mounted disk images no longer alert, and a full camera card is a note.
+- Fixed Tailscale and other VPNs showing as GlobalProtect connected.
+- Fixed "charger can't keep up" appearing while the battery simply held its charge. It now needs the level to fall.
+- An app's CPU and memory no longer change source when the popover opens.
+- Alerts have a button for the next step, and warnings stay on one line each after the first.
+- Click a top app to show it. Force Quit asks first.
+- macOS background work has plain names: Spotlight indexing, Photos analysis, Time Machine, Cloud sync.
+- The whole title line opens Memory, Power, Network, and Cores and heat. Fans show how hard they are working.
+- "You're offline" waits 20 seconds, so waking the Mac doesn't trigger it.
 - Optional compact menu bar, switched on from Tweaks: Monitor shows only its symbol and widens to CPU + GPU under sustained heavy load (75% for 15 s; back after 30 s under 50%). Alerts and menus are unchanged. Off by default.
 
 ## 1.0.5

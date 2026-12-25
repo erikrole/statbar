@@ -21,6 +21,7 @@ final class VerdictTests: XCTestCase {
 
     func testAnAppIsNamedOnlyWhenItExplainsTheLoad() {
         XCTAssertEqual(text(cpu: 0.9, top: ("node", 2.5)), "Many apps are busy · 16 of 18 cores")
+        XCTAssertEqual(text(cpu: 0.66, top: ("node", 1.2)), "Many apps are busy · 12 of 18 cores")
         XCTAssertEqual(text(cpu: 0.15, top: ("node", 1.9)), "All quiet")
         XCTAssertEqual(text(cpu: 1, top: ("Renderer", 30)), "Renderer is using 18 of 18 cores")
         XCTAssertEqual(text(cpu: .nan, gpu: .nan, top: ("x", .nan)), "All quiet")
@@ -51,6 +52,19 @@ final class VerdictTests: XCTestCase {
         XCTAssertNil(now(605, 148))
         XCTAssertNil(now(15, 13))
         XCTAssertNil(now(605, nil))
+    }
+
+    @MainActor
+    func testAppNamesNeverResolveToTheWrongApp() {
+        typealias App = (file: String, display: String)
+        func resolve(_ apps: [App]) -> [String: String] {
+            RunningApps.resolve(apps, fileName: { $0.file }, displayName: { $0.display }).mapValues(\.file)
+        }
+        let both: [App] = [("Xcode", "Xcode"), ("Xcode-beta", "Xcode")]
+        XCTAssertEqual(resolve(both), ["Xcode": "Xcode", "Xcode-beta": "Xcode-beta"])
+        XCTAssertEqual(resolve(both.reversed()), ["Xcode": "Xcode", "Xcode-beta": "Xcode-beta"])
+        XCTAssertEqual(resolve([("StatBar", "Monitor")]), ["StatBar": "StatBar", "Monitor": "StatBar"])
+        XCTAssertEqual(resolve([("Tool", "Tool"), ("Tool", "Tool")]), [:], "two copies: offer nothing")
     }
 
     func testFanSummary() {

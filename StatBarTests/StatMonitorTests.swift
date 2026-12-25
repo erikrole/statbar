@@ -267,6 +267,7 @@ final class StatMonitorTests: XCTestCase {
         try await waitUntil { await reader.calls == 2 }
         let request = await reader.lastRequest
         XCTAssertEqual(request?.popoverVisible, true)
+        XCTAssertEqual(request?.refreshProcesses, true, "the background list doesn't satisfy the open popover")
         await reader.finish(with: snapshot("open"))
         monitor.stop()
     }

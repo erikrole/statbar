@@ -48,8 +48,11 @@ private struct AlertRow: View {
                 .compactMap { $0 }.joined(separator: ". "))
             Spacer(minLength: 0)
             if let app, let name = alert.culprit {
-                Button("Show \(Format.shortAppName(name))") { app.activate() }
+                // The detail names the app; a long name here would squeeze it out.
+                Button("Show App") { app.activate() }
                     .alertButton()
+                    .help("Show \(name)")
+                    .accessibilityLabel("Show \(name)")
             } else if let action = alert.action {
                 Button(action.buttonTitle) { NSWorkspace.shared.open(action.url) }
                     .alertButton()

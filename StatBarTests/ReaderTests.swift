@@ -226,6 +226,16 @@ final class CapacityCacheTests: XCTestCase {
         XCTAssertEqual(available(nil, at: 6), 605 * gb)
     }
 
+    func testADriveThatFillsUpWithoutAnAnswerShowsIt() {
+        var cache = CapacityCache()
+        func available(free: Int64, answer: Int64?, at seconds: TimeInterval) -> Int64? {
+            cache.apply(to: [disk(free: free)], maxAge: 30, now: start.addingTimeInterval(seconds)) { _ in answer }.first?.available
+        }
+        XCTAssertEqual(available(free: 200, answer: 210 * gb, at: 0), 210 * gb)
+        XCTAssertEqual(available(free: 100, answer: 0, at: 2), 110 * gb)
+        XCTAssertEqual(available(free: 0, answer: nil, at: 4), 10 * gb)
+    }
+
     func testDiskImagesAreNotQueried() {
         var cache = CapacityCache()
         let image = disk(free: 0, id: "/Volumes/Installer")
@@ -242,6 +252,17 @@ final class TunnelOwnershipTests: XCTestCase {
 
     private func tunnel(_ tunnels: [Tunnel], _ services: [Service]) -> String? {
         SystemNetworkReader.globalProtectTunnel(tunnels: tunnels, services: services)
+    }
+
+    func testServicesAreReadFromRealStoreKeys() {
+        let services = SystemNetworkReader.tunnelServices(in: [
+            "State:/Network/Service/F9A62096/IPv4": ["InterfaceName": "utun3", "Addresses": ["100.73.99.82"]],
+            "Setup:/Network/Service/F9A62096": ["UserDefinedName": "Tailscale"],
+            "State:/Network/Service/754589DA/IPv4": ["InterfaceName": "en0"],
+            "Setup:/Network/Service/754589DA": ["UserDefinedName": "Wi-Fi"],
+            "State:/Network/Service/gpd.pan/IPv4": ["InterfaceName": "utun6"],
+        ]).sorted { $0.interface < $1.interface }
+        XCTAssertEqual(services, [tailscaleService, Service(id: "gpd.pan", interface: "utun6")])
     }
 
     func testTailscaleIsNotGlobalProtect() {

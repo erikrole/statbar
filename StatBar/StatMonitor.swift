@@ -493,7 +493,7 @@ final class StatMonitor {
         detailTask = Task.detached(priority: .utility) { [weak self] in
             let snapshot = await reader(request)
             let cancelled = Task.isCancelled
-            await self?.completeDetail(round: round, snapshot: cancelled ? nil : snapshot)
+            await self?.completeDetail(round: round, request: request, snapshot: cancelled ? nil : snapshot)
         }
     }
 
@@ -526,7 +526,7 @@ final class StatMonitor {
         }
     }
 
-    private func completeDetail(round: Int, snapshot: DetailSnapshot?) {
+    private func completeDetail(round: Int, request: DetailRequest, snapshot: DetailSnapshot?) {
         detailTask = nil
         guard round == detailRound, !isPaused else {
             if isStarted && !isPaused { sampleDetail() }
@@ -551,7 +551,8 @@ final class StatMonitor {
         if let processes = snapshot.processes {
             self.processes = processes
             processesAreProvisional = snapshot.processesAreProvisional
-            if !processesAreProvisional { wantsProcesses = false }
+            // A background round that was already running lacks other users' processes.
+            if request.popoverVisible && !processesAreProvisional { wantsProcesses = false }
         }
         if detailIsQueued { sampleDetail() }
     }

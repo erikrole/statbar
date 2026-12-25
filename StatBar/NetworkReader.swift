@@ -228,13 +228,18 @@ struct SystemNetworkReader {
                   ["State:/Network/Service/[^/]+/IPv4", "Setup:/Network/Service/[^/]+"] as CFArray
               ) as? [String: Any]
         else { return nil }
-        return values.compactMap { key, value in
+        return Self.tunnelServices(in: values)
+    }
+
+    /// Keys look like "State:/Network/Service/<id>/IPv4" and "Setup:/Network/Service/<id>".
+    static func tunnelServices(in values: [String: Any]) -> [NetworkServiceInfo] {
+        values.compactMap { key, value in
             let parts = key.split(separator: "/")
-            guard parts.count == 4, key.hasPrefix("State:"),
+            guard parts.count == 5, parts[0] == "State:", parts[4] == "IPv4",
                   let interface = (value as? [String: Any])?["InterfaceName"] as? String,
                   interface.hasPrefix("utun")
             else { return nil }
-            let id = String(parts[2])
+            let id = String(parts[3])
             let setup = values["Setup:/Network/Service/\(id)"] as? [String: Any]
             return NetworkServiceInfo(id: id, interface: interface, name: setup?["UserDefinedName"] as? String)
         }

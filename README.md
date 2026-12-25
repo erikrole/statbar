@@ -25,44 +25,48 @@ covers the whole machine.
   With Tweaks' compact Monitor option on, the item shows only its symbol and widens to
   "CPU 83% GPU 71%" after CPU or GPU stays at 75% or more for 15 seconds, returning to
   the symbol once both stay under 50% for 30 seconds. Alerts and the popover are unchanged.
-- **Now:** a short list of what needs attention, most serious first, and a log of what
-  just happened. Conditions have to hold for a while before they show, so one busy
-  second never flickers in:
-  - an app using at least 1.5 cores for a minute (informational; renders do this);
-  - memory pressure, naming the biggest app, and swap growing fast;
-  - the Mac running warm or throttling, naming the busiest app;
-  - battery under 20% or 10% on battery, or a charger that can't keep up while plugged in;
-  - any drive under 10% free, or under 50 GB on drives of 500 GB or more (so camera
-    cards and USB sticks don't trip it);
-  - being offline for more than a few seconds;
-  - the GPU at 90% or higher for two minutes, or an app keeping the Mac awake for half an hour;
-  - events as they happen: a drive mounting or ejecting, going offline and back,
-    switching Wi-Fi and Ethernet, GlobalProtect connecting or dropping.
+- **Header:** one line that says how things are and why: "All quiet", "Xcode is using 12 of
+  18 cores", "Warm · GPU is fully busy", "Needs attention · …". An app is named only when it
+  uses at least two cores and a quarter of the load.
+- **Alerts:** warnings and critical conditions sit above the readings, most serious first, each
+  with a button for the next step (Storage Settings, Show App). Conditions have to hold for a
+  while before they show, so one busy second never flickers in:
+  - memory pressure, naming the biggest app;
+  - the Mac running hot, naming an app only if it uses at least two cores;
+  - battery under 20% or 10% and not charging, or the level really falling while plugged in
+    (2 points at 10 W or more, 8 at a slower drain; holding a charge is not an alert);
+  - any drive under 10% free, or under 50 GB on drives of 500 GB or more. Mounted disk
+    images are skipped, and a full camera card or stick is only a note;
+  - being offline for 20 seconds.
 
-  Warnings and above replace the menu bar gauge with a triangle. Serious ones
-  (offline, low battery, a struggling charger, a nearly full disk, critical memory,
-  throttling) can also send
-  a notification, at most once per condition every 30 minutes; Alerts in the
-  footer settings menu turns that off, and Mute Alerts for 1 Hour pauses them (alerts
-  that start while muted and are still active arrive when the mute ends). Click an
-  alert to open Activity Monitor or the relevant Storage, Battery or Network settings.
-- **CPU and GPU:** side-by-side load summaries with about two minutes of history. Expand
-  CPU cores for each core group (Super and Performance on M5) and per-core bars. A
-  one-line Heat row shows macOS thermal state (whether the Mac is throttling) and fan speeds.
-- **Top apps:** by CPU (in cores, the unit alerts use) or memory, with helper processes
-  counted as their app. Right-click an app to show, quit or force quit it.
-- **Memory:** pressure and used memory at a glance; expand for a history graph,
+  Warnings and above replace the menu bar gauge with a triangle. They can also send
+  a notification (memory pressure only when critical), at most once per condition every 30
+  minutes; Alerts in the footer settings menu turns that off, and Mute Alerts for 1 Hour pauses
+  them (alerts that start while muted and are still active arrive when the mute ends).
+- **Notes and recent events:** the last line. Notes are worth knowing and never interrupt: an app
+  using at least 1.5 cores for a minute, swap growing fast, the Mac running warm, the GPU at 90%
+  for two minutes, an app keeping the Mac awake for half an hour. Events are a drive mounting or
+  ejecting, going offline and back, switching Wi-Fi and Ethernet, GlobalProtect connecting or dropping.
+- **CPU and GPU:** side-by-side load summaries with about two minutes of history. "Cores and
+  heat" shows macOS thermal state and fan effort; expand it for each core group (Super and
+  Performance on M5), per-core bars and fan speeds.
+- **Top apps:** the five busiest by CPU (in cores, the unit alerts use) or memory, with helper
+  processes counted as their app and macOS background work named plainly (Spotlight indexing,
+  Photos analysis, Time Machine). Click an app to show it; right-click to quit or force quit it.
+- **Memory:** used memory and pressure at a glance; expand for a history graph,
   compressed memory, cached files and swap. Uses Activity Monitor's definition of Memory Used.
 - **Power:** battery level, charging state and time remaining; expand for battery
   flow, charger wattage, health and cycles, and apps keeping the Mac awake. Desktops
   without a battery list what is keeping them awake in its own section.
-- **Network:** online status, live download/upload graphs and the active interface;
-  expand for Ethernet link speed, IP address, router, GlobalProtect status, the
+- **Network:** status and live download/upload graphs; expand for the active interface,
+  Ethernet link speed, IP address, router, GlobalProtect status, the
   two-minute peak and totals since the connection came up. Both graphs share one
-  scale with a 100 KB/s floor.
+  scale with a 100 KB/s floor. Other VPNs, such as Tailscale, are not reported as GlobalProtect.
   Wi-Fi network names are left out because they need Location Services.
 - **Disks:** free space on the startup disk and any local media drives (network
-  shares are skipped so a slow NAS can't stall the menu), plus live read and write.
+  shares are skipped so a slow NAS can't stall the menu), plus live read and write. Free space
+  is what macOS will make available, as Finder shows it. When little is free this instant and macOS
+  still has files to clear, the row adds "13 GB free now".
   Four volumes show, then "N more". Click to open; right-click an external drive to eject it.
 
 Charts use blue for CPU, cores and downloads, purple for GPU, teal for disks,
@@ -85,15 +89,14 @@ can coalesce the wake; with the popover open the leeway is a quarter of a second
 Battery samples every ten seconds in the background and every two seconds with the
 popover open. Detail readings refresh at startup, after wake, and every thirty
 seconds in the background; opening the popover refreshes detail every two seconds,
-with the full app list normally refreshing every ten seconds. Sampling pauses when
+with the app list normally refreshing every ten seconds. Sampling pauses when
 the displays sleep, and the network path monitor is cancelled with it. A stalled
 disk or process read retains one worker slot until it returns; fast readings, fans
 and network details continue independently. The popover's view exists only while it
 is open.
 
-The compact overview fits CPU, GPU, memory, power and network in the first
-360 × 600-point view when there are no active alerts. Additional details, disks,
-heat and the app list remain available by expanding or scrolling.
+With nothing expanded and nothing wrong, every section fits the 360 × 600-point popover
+without scrolling. One alert pushes only the notes line below the fold.
 
 ## Install
 
@@ -129,8 +132,9 @@ The Codex Run action uses the same script. It builds an unsigned local app under
 active insight;
 `StatBar --snapshot file.png` renders the popover's cards to an image after 40 seconds.
 Add `--snapshot-light` for light appearance, and `--snapshot-fixture` to render a fixed
-worst-case state (alerts, critical heat, five volumes, no battery or GPU reading, long
-names) with every disclosure open, immediately and without sampling. Launch-only defaults
+worst-case state (three alerts, critical heat, five volumes, no GPU reading, long
+names) with every disclosure open, immediately and without sampling. `--snapshot-typical`
+does the same for an ordinary day with everything collapsed. Launch-only defaults
 such as `-showCoreDetails YES`, `-showMemoryDetails YES`, `-showPowerDetails YES`
 and `-showNetworkDetails YES` expand details for diagnostics without changing
 the saved disclosure preferences.

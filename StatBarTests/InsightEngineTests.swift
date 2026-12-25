@@ -92,6 +92,32 @@ final class InsightEngineTests: XCTestCase {
         }
     }
 
+    func testSlowDrainOnAWeakChargerStillWarns() {
+        var engine = InsightEngine()
+        engine.update(signals(at: 0) { $0.battery = battery(80, plugged: true, flow: -8, adapter: 30) })
+        engine.update(signals(at: 3_600) { $0.battery = battery(73, plugged: true, flow: -8, adapter: 30) })
+        XCTAssertTrue(engine.active.isEmpty)
+        engine.update(signals(at: 4_200) { $0.battery = battery(72, plugged: true, flow: -8, adapter: 30) })
+        XCTAssertEqual(engine.active.map(\.id), ["charger"])
+        engine.update(signals(at: 9_000) { $0.battery = battery(9, plugged: true, flow: -8, adapter: 30) })
+        XCTAssertEqual(engine.active.map(\.id), ["battery|critical", "charger"], "low on a charger that isn't charging")
+    }
+
+    func testHeavyDrainIsMeasuredFromWhenItBecameHeavy() {
+        var engine = InsightEngine()
+        engine.update(signals(at: 0) { $0.battery = battery(80, plugged: true, flow: -5) })
+        engine.update(signals(at: 3_600) { $0.battery = battery(76, plugged: true, flow: -30) })
+        XCTAssertTrue(engine.active.isEmpty, "earlier drift isn't blamed on the charger")
+        engine.update(signals(at: 3_900) { $0.battery = battery(74, plugged: true, flow: -30) })
+        XCTAssertEqual(engine.active.first?.detail, "Down 2% in 5 min on the charger.")
+    }
+
+    func testAnExternalStartupDiskIsNotACard() {
+        var engine = InsightEngine()
+        engine.update(signals(at: 0) { $0.volumes = [self.volume("/", total: 256_000_000_000, available: 1_000_000_000, isReadOnly: true)] })
+        XCTAssertEqual(engine.active.first?.severity, .critical)
+    }
+
     func testHeatNamesAnAppOnlyWhenItIsBigEnough() {
         func detail(cores: Double, gpu: Double) -> String? {
             var engine = InsightEngine()

@@ -8,7 +8,7 @@ struct Verdict: Equatable {
 
     /// Samples averaged for the sentence (about 30 seconds), so it doesn't chase every spike.
     static let window = 15
-    static let busyCPU = 0.7
+    static let busyCPU = 0.5
     static let busyGPU = 0.9
     /// An app is named only if it uses this many cores and this share of the load.
     static let namedCores = 2.0

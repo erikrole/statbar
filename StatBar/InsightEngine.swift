@@ -100,6 +100,8 @@ struct InsightEngine {
         var longSleepBlock: TimeInterval = 30 * 60
         var chargerDeficitAfter: TimeInterval = 180
         var chargerDeficitPercent = 2
+        /// A Mac holding its charge can drift down a few points before topping up again.
+        var chargerDriftPercent = 8
     }
 
     var thresholds = Thresholds()
@@ -117,7 +119,7 @@ struct InsightEngine {
     private var swapSamples: [(Date, UInt64)] = []
     private var blockerSince: [String: Date] = [:]
     /// When the battery started draining on AC, and its level then.
-    private var drain: (since: Date, percent: Int)?
+    private var drain: (since: Date, percent: Int, isHeavy: Bool)?
     private var eventCounter = 0
 
     static let maxEvents = 12
@@ -253,11 +255,12 @@ struct InsightEngine {
     private mutating func batteryConditions(_ signals: Signals, now: Date) -> [Insight] {
         guard let battery = signals.battery else { return [] }
         var insights: [Insight] = []
+        // Low counts on a charger too, unless it is really charging.
         // Hysteresis: enter at 20%, leave at 22%, so a battery hovering on the line
         // doesn't flicker in and out of the list.
         let wasLow = active.contains { $0.id.hasPrefix("battery|") }
         let isLow = wasLow ? battery.percent < thresholds.lowBattery + 2 : battery.percent <= thresholds.lowBattery
-        if let since = sustained("battery", !battery.isPluggedIn && isLow, for: 0, now: now) {
+        if let since = sustained("battery", !battery.isCharging && !battery.isFull && isLow, for: 0, now: now) {
             let critical = battery.percent <= thresholds.criticalBattery
             insights.append(Insight(
                 id: critical ? "battery|critical" : "battery|low",
@@ -272,10 +275,13 @@ struct InsightEngine {
         }
         // Plugged in but losing charge. macOS trades a few watts with the battery whenever it
         // holds a charge, so wait for a real fall in the level before blaming the charger.
-        if battery.isDrainingOnAC, drain == nil { drain = (now, battery.percent) }
-        if !battery.isPluggedIn || battery.isFull || (battery.flowWatts ?? 0) > -2 { drain = nil }
+        if !battery.isPluggedIn || battery.isCharging || battery.isFull || (battery.flowWatts ?? 0) > -2 {
+            drain = nil
+        } else if drain == nil || (battery.isDrainingOnAC && drain?.isHeavy == false) {
+            drain = (now, battery.percent, battery.isDrainingOnAC)
+        }
         if let drain, now.timeIntervalSince(drain.since) >= thresholds.chargerDeficitAfter,
-           drain.percent - battery.percent >= thresholds.chargerDeficitPercent {
+           drain.percent - battery.percent >= (drain.isHeavy ? thresholds.chargerDeficitPercent : thresholds.chargerDriftPercent) {
             let charger = battery.adapterWatts.map { "the \($0) W charger" } ?? "the charger"
             insights.append(Insight(
                 id: "charger",
@@ -312,7 +318,7 @@ struct InsightEngine {
             guard let since = sustained("disk|\(volume.id)", low, for: 0, now: now) else { return nil }
             let critical = fraction < thresholds.lowDiskFraction / 2 || (isLarge && volume.available < thresholds.lowDiskBytes / 5)
             // Cards and sticks are meant to fill up: worth a note, never an alarm.
-            let isCard = !volume.isInternal && !isLarge
+            let isCard = !isStartup && !volume.isInternal && !isLarge
             return Insight(
                 id: "disk|\(volume.id)",
                 severity: isCard ? .info : critical ? .critical : .warning,

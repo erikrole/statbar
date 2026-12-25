@@ -6,14 +6,22 @@ import SwiftUI
 @MainActor
 enum RunningApps {
     static func byName() -> [String: NSRunningApplication] {
-        var apps: [String: NSRunningApplication] = [:]
-        for app in NSWorkspace.shared.runningApplications
-        where app.activationPolicy == .regular && app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
-            for name in [app.localizedName, app.bundleURL?.deletingPathExtension().lastPathComponent].compactMap({ $0 }) {
-                apps[name] = app
-            }
+        let apps = NSWorkspace.shared.runningApplications.filter {
+            $0.activationPolicy == .regular && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
         }
-        return apps
+        return resolve(apps, fileName: { $0.bundleURL?.deletingPathExtension().lastPathComponent },
+                       displayName: \.localizedName)
+    }
+
+    /// Rows are named after the app's file, so file names win: Xcode-beta also calls itself
+    /// "Xcode". A name two apps share resolves to neither, since quitting the wrong one loses work.
+    static func resolve<App>(_ apps: [App], fileName: (App) -> String?, displayName: (App) -> String?) -> [String: App] {
+        func unique(_ name: (App) -> String?) -> [String: App] {
+            Dictionary(grouping: apps.filter { name($0) != nil }, by: { name($0) ?? "" })
+                .compactMapValues { $0.count == 1 ? $0[0] : nil }
+        }
+        let fileNames = Set(apps.compactMap(fileName))
+        return unique(fileName).merging(unique(displayName).filter { !fileNames.contains($0.key) }) { file, _ in file }
     }
 
     /// Asks first: the row sits one slip away from Quit, and unsaved work can't come back.
@@ -68,8 +76,12 @@ struct ProcessRow: View {
                 Divider()
                 Button("Quit \(process.name)") { app.terminate() }
                 Button("Force Quit \(process.name)…") {
-                    // Let the menu and popover finish closing before the dialog runs.
-                    Task { @MainActor in RunningApps.confirmForceQuit(app, name: process.name) }
+                    // Not a Task: a modal dialog inside one would hold the main queue, and
+                    // sampling with it, until it closed.
+                    let name = process.name
+                    RunLoop.main.perform {
+                        MainActor.assumeIsolated { RunningApps.confirmForceQuit(app, name: name) }
+                    }
                 }
                 Divider()
             }
